@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import {
   Manrope_400Regular,
   Manrope_500Medium,
@@ -10,6 +11,7 @@ import { InAppNoticeProvider } from '../components/InAppNoticeProvider';
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
+    ...Ionicons.font,
     Manrope_400Regular,
     Manrope_500Medium,
     Manrope_700Bold,
