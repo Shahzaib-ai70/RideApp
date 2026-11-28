@@ -97,7 +97,7 @@ type RideServerStatus = {
 };
 type DriverArrivalEstimate = {
   rideId: string;
-  state: 'waiting' | 'calculating' | 'ready' | 'unavailable';
+  state: 'ready' | 'unavailable';
   durationSeconds: number | null;
 };
 
@@ -1383,7 +1383,6 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       arrivalEstimateControllerRef.current?.abort();
       arrivalEstimateControllerRef.current = null;
       arrivalEstimateRequestAtRef.current = { rideId: '', at: 0 };
-      setDriverArrivalEstimate(null);
       return;
     }
 
@@ -1392,11 +1391,6 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       arrivalEstimateControllerRef.current?.abort();
       arrivalEstimateControllerRef.current = null;
       arrivalEstimateRequestAtRef.current = { rideId: '', at: 0 };
-      setDriverArrivalEstimate({
-        rideId: activeRide.id,
-        state: 'waiting',
-        durationSeconds: null,
-      });
       return;
     }
 
@@ -1408,10 +1402,6 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     const controller = new AbortController();
     arrivalEstimateControllerRef.current = controller;
     arrivalEstimateRequestAtRef.current = { rideId: activeRide.id, at: now };
-    setDriverArrivalEstimate((current) => current?.rideId === activeRide.id
-      && current.state === 'ready'
-      ? current
-      : { rideId: activeRide.id, state: 'calculating', durationSeconds: null });
 
     void getMapboxDrivingDuration(driverLocation, activeRide.pickup, controller.signal)
       .then((durationSeconds) => {
@@ -1437,13 +1427,8 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         }
       });
   }, [
-    activeRide?.id,
-    activeRide?.pickup.latitude,
-    activeRide?.pickup.longitude,
-    activeRideServerStatus?.driver_location?.latitude,
-    activeRideServerStatus?.driver_location?.longitude,
-    activeRideServerStatus?.driver_location_updated_at,
-    activeRideServerStatus?.status,
+    activeRide,
+    activeRideServerStatus,
     screen,
     showActiveRide,
   ]);
@@ -1821,6 +1806,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     const arrivalEstimate = driverArrivalEstimate?.rideId === ride.id
       ? driverArrivalEstimate
       : null;
+    const arrivalEstimateState = rideStatuses[ride.id]?.driver_location
+      ? arrivalEstimate?.state ?? 'calculating'
+      : 'waiting';
 
     return (
       <ScrollView
@@ -2005,11 +1993,12 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
               <View style={styles.driverEtaCopy}>
                 <Text style={styles.driverEtaLabel}>ESTIMATED TIME TO PICKUP</Text>
                 <Text style={styles.driverEtaValue}>
-                  {arrivalEstimate?.state === 'ready' && arrivalEstimate.durationSeconds !== null
+                  {arrivalEstimateState === 'ready'
+                    && arrivalEstimate !== null && arrivalEstimate.durationSeconds !== null
                     ? `About ${formatRouteDuration(arrivalEstimate.durationSeconds * 1000)}`
-                    : arrivalEstimate?.state === 'calculating'
+                    : arrivalEstimateState === 'calculating'
                       ? 'Calculating arrival time...'
-                      : arrivalEstimate?.state === 'unavailable'
+                      : arrivalEstimateState === 'unavailable'
                         ? 'Arrival estimate unavailable'
                         : 'Waiting for driver location'}
                 </Text>
