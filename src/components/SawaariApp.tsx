@@ -25,6 +25,7 @@ import type {
   RouteTravelMode,
 } from './ride-map.types';
 import {
+  getMapboxDrivingDuration,
   getMapboxDirections,
   reverseMapboxGeocode,
 } from './mapbox-services';
@@ -93,6 +94,11 @@ type RideServerStatus = {
   offer_driver_name: string;
   offer_driver_vehicle: string;
   driver_offer_fare: number | null;
+};
+type DriverArrivalEstimate = {
+  rideId: string;
+  state: 'waiting' | 'calculating' | 'ready' | 'unavailable';
+  durationSeconds: number | null;
 };
 
 const MAPBOX_CONFIGURED = Boolean(Platform.OS === 'web'
@@ -373,6 +379,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const vehicleRef = useRef<Vehicle>('Car');
   const [nearbyDrivers, setNearbyDrivers] = useState<Record<string, NearbyDriver[]>>({});
   const [rideStatuses, setRideStatuses] = useState<Record<string, RideServerStatus>>({});
+  const [driverArrivalEstimate, setDriverArrivalEstimate] = useState<DriverArrivalEstimate | null>(null);
+  const arrivalEstimateRequestAtRef = useRef<{ rideId: string; at: number }>({ rideId: '', at: 0 });
+  const arrivalEstimateControllerRef = useRef<AbortController | null>(null);
   const [tripMapRegions, setTripMapRegions] = useState<Record<string, MapViewport>>({});
   const [matchingError, setMatchingError] = useState('');
   const showMessage = useCallback((title: string, message: string) => {
@@ -1366,6 +1375,82 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const activeRideStatus = activeRide ? rideStatuses[activeRide.id]?.status ?? 'searching' : '';
   const showActiveRide = Boolean(activeRide
     && !['completed', 'cancelled'].includes(activeRideStatus));
+  const activeRideServerStatus = activeRide ? rideStatuses[activeRide.id] : undefined;
+
+  useEffect(() => {
+    const status = activeRideServerStatus;
+    if (screen !== 'Ride' || !showActiveRide || !activeRide || status?.status !== 'accepted') {
+      arrivalEstimateControllerRef.current?.abort();
+      arrivalEstimateControllerRef.current = null;
+      arrivalEstimateRequestAtRef.current = { rideId: '', at: 0 };
+      setDriverArrivalEstimate(null);
+      return;
+    }
+
+    const driverLocation = status.driver_location;
+    if (!driverLocation) {
+      arrivalEstimateControllerRef.current?.abort();
+      arrivalEstimateControllerRef.current = null;
+      arrivalEstimateRequestAtRef.current = { rideId: '', at: 0 };
+      setDriverArrivalEstimate({
+        rideId: activeRide.id,
+        state: 'waiting',
+        durationSeconds: null,
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const previousRequest = arrivalEstimateRequestAtRef.current;
+    if (previousRequest.rideId === activeRide.id && now - previousRequest.at < 30_000) return;
+
+    arrivalEstimateControllerRef.current?.abort();
+    const controller = new AbortController();
+    arrivalEstimateControllerRef.current = controller;
+    arrivalEstimateRequestAtRef.current = { rideId: activeRide.id, at: now };
+    setDriverArrivalEstimate((current) => current?.rideId === activeRide.id
+      && current.state === 'ready'
+      ? current
+      : { rideId: activeRide.id, state: 'calculating', durationSeconds: null });
+
+    void getMapboxDrivingDuration(driverLocation, activeRide.pickup, controller.signal)
+      .then((durationSeconds) => {
+        if (controller.signal.aborted) return;
+        setDriverArrivalEstimate({
+          rideId: activeRide.id,
+          state: 'ready',
+          durationSeconds,
+        });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        console.warn('Could not calculate the driver pickup ETA:', error);
+        setDriverArrivalEstimate({
+          rideId: activeRide.id,
+          state: 'unavailable',
+          durationSeconds: null,
+        });
+      })
+      .finally(() => {
+        if (arrivalEstimateControllerRef.current === controller) {
+          arrivalEstimateControllerRef.current = null;
+        }
+      });
+  }, [
+    activeRide?.id,
+    activeRide?.pickup.latitude,
+    activeRide?.pickup.longitude,
+    activeRideServerStatus?.driver_location?.latitude,
+    activeRideServerStatus?.driver_location?.longitude,
+    activeRideServerStatus?.driver_location_updated_at,
+    activeRideServerStatus?.status,
+    screen,
+    showActiveRide,
+  ]);
+
+  useEffect(() => () => {
+    arrivalEstimateControllerRef.current?.abort();
+  }, []);
 
   const renderMap = () => (
     <View style={[
@@ -1733,6 +1818,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     const accepted = status === 'accepted';
     const cloudRide = ride.cloud === true;
     const agreedFare = rideStatuses[ride.id]?.agreed_fare ?? ride.offer;
+    const arrivalEstimate = driverArrivalEstimate?.rideId === ride.id
+      ? driverArrivalEstimate
+      : null;
 
     return (
       <ScrollView
@@ -1909,6 +1997,26 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
                   ? 'Driver accepted · live location on map'
                   : 'Driver accepted · waiting for live location'}
               </Text>
+            </View>
+            <View style={styles.driverEtaCard}>
+              <View style={styles.driverEtaIcon}>
+                <Ionicons name="time-outline" size={20} color={COLORS.green} />
+              </View>
+              <View style={styles.driverEtaCopy}>
+                <Text style={styles.driverEtaLabel}>ESTIMATED TIME TO PICKUP</Text>
+                <Text style={styles.driverEtaValue}>
+                  {arrivalEstimate?.state === 'ready' && arrivalEstimate.durationSeconds !== null
+                    ? `About ${formatRouteDuration(arrivalEstimate.durationSeconds * 1000)}`
+                    : arrivalEstimate?.state === 'calculating'
+                      ? 'Calculating arrival time...'
+                      : arrivalEstimate?.state === 'unavailable'
+                        ? 'Arrival estimate unavailable'
+                        : 'Waiting for driver location'}
+                </Text>
+                <Text style={styles.driverEtaHint}>
+                  Estimate only · actual arrival may vary.
+                </Text>
+              </View>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -3581,6 +3689,12 @@ const styles = StyleSheet.create({
   driverPlateText: { color: COLORS.ink, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
   driverMatchFooter: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 9, borderRadius: 9, backgroundColor: '#EAF1F7' },
   driverMatchText: { flex: 1, color: COLORS.green, fontSize: 10, fontWeight: '700' },
+  driverEtaCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 11, borderRadius: 11, backgroundColor: '#F1F7F4' },
+  driverEtaIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#E2F0E9' },
+  driverEtaCopy: { flex: 1, gap: 2 },
+  driverEtaLabel: { color: COLORS.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.7 },
+  driverEtaValue: { color: COLORS.ink, fontSize: 14, fontWeight: '900' },
+  driverEtaHint: { color: COLORS.muted, fontSize: 9, fontWeight: '600' },
   rideChatButton: { minHeight: 42, borderRadius: 11, backgroundColor: COLORS.green, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   rideChatButtonText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
   tripAcceptedDriver: { marginTop: 10, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 12, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.white },

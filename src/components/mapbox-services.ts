@@ -198,3 +198,25 @@ export async function getMapboxDirections(
   if (routes.length === 0) throw new Error('Mapbox could not find a route between these locations.');
   return routes.slice(0, 3);
 }
+
+export async function getMapboxDrivingDuration(
+  origin: MapPoint,
+  destination: MapPoint,
+  signal: AbortSignal,
+): Promise<number> {
+  const coordinates = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
+  const url = new URL(`${DIRECTIONS_ENDPOINT}/mapbox/driving/${coordinates}`);
+  url.searchParams.set('access_token', requireAccessToken());
+  url.searchParams.set('alternatives', 'false');
+  url.searchParams.set('overview', 'false');
+  url.searchParams.set('steps', 'false');
+
+  const payload = await requestJson(url, signal);
+  const route = Array.isArray(payload.routes) ? payload.routes[0] : null;
+  if (typeof route !== 'object' || route === null
+    || typeof route.duration !== 'number' || !Number.isFinite(route.duration)
+    || route.duration <= 0) {
+    throw new Error('Mapbox could not estimate a driving time to pickup.');
+  }
+  return route.duration;
+}
