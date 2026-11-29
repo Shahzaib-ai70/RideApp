@@ -207,34 +207,43 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
       <Text style={styles.title}>{creating ? 'Create your account' : 'Sign in to Sawaari'}</Text>
       <Text style={styles.copy}>Use one account to request rides or drive. Email confirmation may be required.</Text>
       {creating ? (
+        <View style={styles.field}>
+          <Text style={styles.fieldLabel}>Full name</Text>
+          <TextInput
+            accessibilityLabel="Your name"
+            value={displayName}
+            onChangeText={setDisplayName}
+            placeholder="Enter your full name"
+            autoCapitalize="words"
+            style={styles.input}
+          />
+        </View>
+      ) : null}
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>Email address</Text>
         <TextInput
-          accessibilityLabel="Your name"
-          value={displayName}
-          onChangeText={setDisplayName}
-          placeholder="Your name"
-          autoCapitalize="words"
+          accessibilityLabel="Email address"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="Enter your email address"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
           style={styles.input}
         />
-      ) : null}
-      <TextInput
-        accessibilityLabel="Email address"
-        value={email}
-        onChangeText={setEmail}
-        placeholder="Email address"
-        keyboardType="email-address"
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.input}
-      />
-      <TextInput
-        accessibilityLabel="Password"
-        value={password}
-        onChangeText={setPassword}
-        placeholder="Password (at least 8 characters)"
-        secureTextEntry
-        autoCapitalize="none"
-        style={styles.input}
-      />
+      </View>
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>Password (at least 8 characters)</Text>
+        <TextInput
+          accessibilityLabel="Password (at least 8 characters)"
+          value={password}
+          onChangeText={setPassword}
+          placeholder="Enter your password"
+          secureTextEntry
+          autoCapitalize="none"
+          style={styles.input}
+        />
+      </View>
       {error || authError ? <Text style={styles.error}>{error || authError}</Text> : null}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       <Pressable
@@ -280,6 +289,8 @@ const styles = StyleSheet.create({
   card: { padding: 16, borderRadius: 16, borderWidth: 1, borderColor: LINE, backgroundColor: WHITE, gap: 10 },
   title: { color: INK, fontSize: 17, fontWeight: '800' },
   copy: { color: MUTED, fontSize: 12, lineHeight: 18 },
+  field: { gap: 5 },
+  fieldLabel: { color: INK, fontSize: 12, fontWeight: '700' },
   input: {
     minHeight: 46,
     paddingHorizontal: 12,
