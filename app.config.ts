@@ -1,6 +1,19 @@
 import type { ExpoConfig, ConfigContext } from 'expo/config';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
+  const googleMapsAndroidApiKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim();
+  const isEasBuild = process.env.EAS_BUILD === 'true' || Boolean(process.env.EAS_BUILD_PROFILE);
+
+  if (isEasBuild && !googleMapsAndroidApiKey) {
+    throw new Error(
+      'Set GOOGLE_MAPS_ANDROID_API_KEY in the EAS environment before building the Android app.',
+    );
+  }
+
+  const googleMapsPlugin: ExpoConfig['plugins'] = googleMapsAndroidApiKey
+    ? [['react-native-maps', { androidGoogleMapsApiKey: googleMapsAndroidApiKey }]]
+    : [];
+
   return {
     ...config,
     name: 'Sawaari',
@@ -29,6 +42,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-secure-store',
       'expo-status-bar',
       ['@maplibre/maplibre-react-native', { android: { locationEngine: 'default' } }],
+      ...googleMapsPlugin,
       ...(config.plugins ?? []),
       [
         'expo-location',
