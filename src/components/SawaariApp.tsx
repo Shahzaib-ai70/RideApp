@@ -24,6 +24,7 @@ import type {
   RideRouteOption,
   RouteTravelMode,
 } from './ride-map.types';
+import type { PlaceSuggestion, SearchScope } from './place-search.types';
 import {
   getMapboxDrivingDuration as getDrivingDuration,
   getMapboxDirections as getRideDirections,
@@ -44,15 +45,6 @@ type MapViewport = Coordinate & { latitudeDelta: number; longitudeDelta: number 
 type Vehicle = 'Bike' | 'Rickshaw' | 'Car' | 'Premium';
 type Screen = 'Ride' | 'Trips' | 'Profile';
 type RouteField = 'pickup' | 'destination';
-type SearchScope = 'Pakistan' | 'Worldwide';
-type PlaceSuggestion = {
-  id: string;
-  label: string;
-  detail: string;
-  country: string;
-  point: Coordinate | null;
-  precisionNote?: string;
-};
 
 type Ride = {
   id: string;
@@ -116,7 +108,6 @@ const DEFAULT_REGION: MapViewport = {
   latitudeDelta: 0.045,
   longitudeDelta: 0.045,
 };
-const PAKISTAN_SEARCH_BOUNDS = '60.87,23.69,77.84,37.10';
 const VEHICLES: { name: Vehicle; detail: string }[] = [
   { name: 'Bike', detail: '1 seat' },
   { name: 'Rickshaw', detail: '3 seats' },
@@ -245,33 +236,12 @@ async function searchTomTomLocations(
   signal: AbortSignal,
 ): Promise<PlaceSuggestion[]> {
   const body = JSON.stringify({ query, scope, proximity });
-  let payload: unknown;
-  if (Platform.OS === 'web') {
-    const endpoint = __DEV__
-      ? 'http://127.0.0.1:3211/api/maps/location-search'
-      : '/api/maps/location-search';
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: __DEV__ ? 'omit' : 'same-origin',
-      signal,
-      body,
-    });
-    payload = await response.json().catch(() => null);
-    if (!response.ok) {
-      const message = isRecord(payload) && typeof payload.error === 'string'
-        ? payload.error
-        : `TomTom Search failed (${response.status}).`;
-      throw new Error(message);
-    }
-  } else {
-    payload = await apiRequest<unknown>('/maps/location-search', {
-      method: 'POST',
-      signal,
-      auth: false,
-      body,
-    });
-  }
+  const payload = await apiRequest<unknown>('/maps/location-search', {
+    method: 'POST',
+    signal,
+    auth: false,
+    body,
+  });
   if (!isRecord(payload) || !Array.isArray(payload.suggestions)) {
     throw new Error('TomTom Search returned an invalid response.');
   }
@@ -695,29 +665,21 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       }, 15000);
       const searchCenter = searchField === 'destination' ? pickup : destination;
       const proximity = searchCenter ?? { latitude: region.latitude, longitude: region.longitude };
-      void searchTomTomLocations(query, searchScope, proximity, controller.signal)
+      const searchRequest = Platform.OS === 'web'
+        ? import('./google-places.web').then(({ searchGooglePlaces }) => (
+          searchGooglePlaces(query, searchScope, proximity, controller.signal)
+        ))
+        : searchTomTomLocations(query, searchScope, proximity, controller.signal);
+      void searchRequest
         .then(async (suggestions) => {
           if (controller.signal.aborted) return;
-          if (suggestions.length > 0) return suggestions;
-          let photonPayload: unknown;
-          if (Platform.OS === 'web' && __DEV__) {
-            const params = new URLSearchParams({ q: query, limit: '10', lang: 'en' });
-            if (searchScope === 'Pakistan') params.set('bbox', PAKISTAN_SEARCH_BOUNDS);
-            params.set('lat', String(proximity.latitude));
-            params.set('lon', String(proximity.longitude));
-            const response = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
-              signal: controller.signal,
-            });
-            if (!response.ok) throw new Error(`OpenStreetMap search failed (${response.status}).`);
-            photonPayload = await response.json() as unknown;
-          } else {
-            photonPayload = await apiRequest<unknown>('/maps/openstreetmap-search', {
-              method: 'POST',
-              signal: controller.signal,
-              auth: false,
-              body: JSON.stringify({ query, scope: searchScope, proximity }),
-            });
-          }
+          if (suggestions.length > 0 || Platform.OS === 'web') return suggestions;
+          const photonPayload = await apiRequest<unknown>('/maps/openstreetmap-search', {
+            method: 'POST',
+            signal: controller.signal,
+            auth: false,
+            body: JSON.stringify({ query, scope: searchScope, proximity }),
+          });
           return photonSuggestions(photonPayload, searchScope);
         })
         .then((suggestions) => {
@@ -867,7 +829,18 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     };
   }, [screen, locateCurrentPosition]);
 
-  const beginPlaceSearch = (field: RouteField) => {
+  const beginPlaceSearch = async (field: RouteField) => {
+    if (Platform.OS === 'web') {
+      try {
+        const { resetGooglePlacesSession } = await import('./google-places.web');
+        resetGooglePlacesSession();
+      } catch (error: unknown) {
+        setSearchError(error instanceof Error
+          ? error.message
+          : 'Google Places could not start a search session.');
+        return;
+      }
+    }
     Keyboard.dismiss();
     setMapPickField(null);
     setSearchField(field);
@@ -922,17 +895,32 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     setMapPickAddress('');
   };
 
-  const selectPlace = (place: PlaceSuggestion) => {
+  const selectPlace = async (place: PlaceSuggestion) => {
     if (!searchField) return;
     const field = searchField;
-    let selectedPoint = place.point;
-    let selectedLabel = place.label;
+    let selectedPlace = place;
+    if (Platform.OS === 'web' && !selectedPlace.point) {
+      setSearchingPlaces(true);
+      setSearchError('');
+      try {
+        const { resolveGooglePlace } = await import('./google-places.web');
+        selectedPlace = await resolveGooglePlace(place, new AbortController().signal);
+      } catch (error: unknown) {
+        setSearchError(error instanceof Error
+          ? error.message
+          : 'Could not load Google Places details. Please try another result.');
+        return;
+      } finally {
+        setSearchingPlaces(false);
+      }
+    }
+    const selectedPoint = selectedPlace.point;
+    let selectedLabel = selectedPlace.formattedAddress || selectedPlace.label;
     if (!selectedPoint) {
-      setSearchError('This search result did not include a usable location.');
-      setSearchingPlaces(false);
+      setSearchError('This search result did not include a usable location. Search again and choose another result.');
       return;
     }
-    if (place.precisionNote?.startsWith('Approximate')) {
+    if (selectedPlace.precisionNote?.startsWith('Approximate')) {
       selectedLabel = `${selectedLabel} (approximate)`;
     }
     const nextPickup = field === 'pickup' ? selectedPoint : pickup;
@@ -1794,7 +1782,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
             ))
           )}
           <Text style={styles.searchAttribution}>
-            Search by TomTom · fallback data © OpenStreetMap contributors
+            {Platform.OS === 'web'
+              ? 'Place search by Google Maps'
+              : 'Search by TomTom · fallback data © OpenStreetMap contributors'}
           </Text>
         </ScrollView>
       </View>

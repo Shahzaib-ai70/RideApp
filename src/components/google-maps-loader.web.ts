@@ -20,6 +20,7 @@ export function loadGoogleMaps() {
       importLibrary('maps'),
       importLibrary('routes'),
       importLibrary('geocoding'),
+      importLibrary('places'),
     ]).then(() => undefined);
   }
 
