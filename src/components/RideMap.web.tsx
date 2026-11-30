@@ -11,9 +11,7 @@ export default function RideMap(props: RideMapProps) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const mapServiceHosts = process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN
-      ? ['https://api.mapbox.com', 'https://events.mapbox.com']
-      : [];
+    const mapServiceHosts = ['https://maps.googleapis.com', 'https://maps.gstatic.com'];
 
     const connectedHosts = new Set(
       Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="preconnect"]'))
@@ -29,7 +27,7 @@ export default function RideMap(props: RideMapProps) {
     });
 
     let active = true;
-    void import('./RideMapMapbox.web')
+    void import('./RideMapGoogle.web')
       .then(({ default: LoadedMap }) => {
         if (active) setBrowserMap(() => LoadedMap);
       })

@@ -9,12 +9,12 @@ import {
   Image,
   Keyboard,
   Platform,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable, Text, TextInput } from './AppText';
 import RideMap from './RideMap';
 import type {
@@ -25,9 +25,9 @@ import type {
   RouteTravelMode,
 } from './ride-map.types';
 import {
-  getMapboxDrivingDuration,
-  getMapboxDirections,
-  reverseMapboxGeocode,
+  getMapboxDrivingDuration as getDrivingDuration,
+  getMapboxDirections as getRideDirections,
+  reverseMapboxGeocode as reverseGeocode,
 } from './mapbox-services';
 import { useInAppNotice } from './InAppNoticeProvider';
 import AccountPanel from './AccountPanel';
@@ -101,9 +101,13 @@ type DriverArrivalEstimate = {
   durationSeconds: number | null;
 };
 
-const MAPBOX_CONFIGURED = Boolean(Platform.OS === 'web'
-  ? process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN
+const ROUTING_CONFIGURED = Boolean(Platform.OS === 'web'
+  ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY
   : process.env.EXPO_PUBLIC_MAPBOX_MOBILE_ACCESS_TOKEN);
+const ROUTING_PROVIDER = Platform.OS === 'web' ? 'Google Maps' : 'Mapbox';
+const ROUTING_KEY_VARIABLE = Platform.OS === 'web'
+  ? 'EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY'
+  : 'EXPO_PUBLIC_MAPBOX_MOBILE_ACCESS_TOKEN';
 const WHATSAPP_SUPPORT_NUMBER = (process.env.EXPO_PUBLIC_WHATSAPP_SUPPORT_NUMBER ?? '')
   .replace(/\D/g, '');
 const DEFAULT_REGION: MapViewport = {
@@ -224,7 +228,7 @@ function photonSuggestions(value: unknown, scope: SearchScope): PlaceSuggestion[
       point: { latitude, longitude },
       precisionNote: isStreet
         ? 'Approximate · street location'
-        : isArea ? 'Approximate · area location' : 'OpenStreetMap point · verify on map',
+        : isArea ? 'Approximate · area location' : 'Map pin · confirm exact location',
     }];
   });
   return suggestions.sort((left, right) => {
@@ -398,8 +402,8 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     : null;
   const fareDistanceKm = routeDistanceKm ?? directDistanceKm;
   const suggestedFare = fareDistanceKm === null ? null : estimateFare(fareDistanceKm, vehicle);
-  const routeStatusError = !MAPBOX_CONFIGURED && pickup && destination
-    ? `Mapbox is not configured. Add ${Platform.OS === 'web' ? 'EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN' : 'EXPO_PUBLIC_MAPBOX_MOBILE_ACCESS_TOKEN'} to calculate real routes.`
+  const routeStatusError = !ROUTING_CONFIGURED && pickup && destination
+    ? `${ROUTING_PROVIDER} is not configured. Add ${ROUTING_KEY_VARIABLE} to calculate real routes.`
     : routeError;
 
   useEffect(() => {
@@ -419,10 +423,10 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         setRouteLoading(false);
         return;
       }
-      if (!MAPBOX_CONFIGURED) {
+      if (!ROUTING_CONFIGURED) {
         setRouteOptions([]);
         setRouteDistanceKm(null);
-        setRouteError('Mapbox is not configured. Add EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN to calculate a road route.');
+        setRouteError(`${ROUTING_PROVIDER} is not configured. Add ${ROUTING_KEY_VARIABLE} to calculate a road route.`);
         setRouteLoading(false);
         return;
       }
@@ -431,7 +435,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       setRouteDistanceKm(null);
       setRouteError('');
       setSelectedRouteIndex(0);
-      void getMapboxDirections(pickup, destination, routeTravelMode, controller.signal)
+      void getRideDirections(pickup, destination, routeTravelMode, controller.signal)
         .then((options) => {
           setRouteOptions(options);
           const index = Math.min(selectedRouteIndexRef.current, options.length - 1);
@@ -467,10 +471,10 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         setRouteLoading(false);
         return;
       }
-      if (!MAPBOX_CONFIGURED) {
+      if (!ROUTING_CONFIGURED) {
         setRouteOptions([]);
         setRouteDistanceKm(null);
-        setRouteError('Mapbox is not configured. Add EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN to .env to calculate a road route.');
+        setRouteError(`${ROUTING_PROVIDER} is not configured. Add ${ROUTING_KEY_VARIABLE} to .env to calculate a road route.`);
         setRouteLoading(false);
         return;
       }
@@ -479,7 +483,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       setRouteDistanceKm(null);
       setRouteError('');
       setSelectedRouteIndex(0);
-      void getMapboxDirections(pickup, destination, routeTravelMode, controller.signal)
+      void getRideDirections(pickup, destination, routeTravelMode, controller.signal)
         .then((options) => {
           if (controller.signal.aborted) return;
           if (options.length === 0) throw new Error('Mapbox could not find a route for these locations.');
@@ -494,7 +498,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
-          setRouteError(error instanceof Error ? error.message : 'Could not calculate the Mapbox route.');
+          setRouteError(error instanceof Error ? error.message : `Could not calculate the ${ROUTING_PROVIDER} route.`);
         })
         .finally(() => {
           if (!controller.signal.aborted) setRouteLoading(false);
@@ -768,7 +772,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     let label = '';
     let lookupError = '';
     try {
-      label = await reverseMapboxGeocode(point);
+      label = await reverseGeocode(point);
     } catch (error: unknown) {
       lookupError = error instanceof Error ? error.message : 'Reverse geocoding failed.';
     }
@@ -1403,7 +1407,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     arrivalEstimateControllerRef.current = controller;
     arrivalEstimateRequestAtRef.current = { rideId: activeRide.id, at: now };
 
-    void getMapboxDrivingDuration(driverLocation, activeRide.pickup, controller.signal)
+    void getDrivingDuration(driverLocation, activeRide.pickup, controller.signal)
       .then((durationSeconds) => {
         if (controller.signal.aborted) return;
         setDriverArrivalEstimate({
@@ -1532,7 +1536,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
             color={COLORS.ink}
           />
         </Pressable>
-        {Platform.OS === 'web' && MAPBOX_CONFIGURED ? (
+        {Platform.OS === 'web' && ROUTING_CONFIGURED ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Change map type from ${mapType}`}
@@ -2341,9 +2345,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
                 </Text>
                 <Text style={styles.fareEstimateNote}>
                   {Platform.OS === 'web'
-                    ? MAPBOX_CONFIGURED
-                      ? 'Mapbox road route'
-                      : 'Approximate direct distance; Mapbox route unavailable'
+                    ? ROUTING_CONFIGURED
+                      ? 'Google Maps road route'
+                      : 'Approximate direct distance; Google Maps route unavailable'
                     : 'Direct-distance estimate'} · {fareDistanceKm.toFixed(1)} km · fare estimate only.
                 </Text>
               </View>
@@ -2361,7 +2365,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
             </View>
           ) : pickup && destination && Platform.OS === 'web' ? (
             <Text style={styles.fareEstimateNote}>
-              {routeStatusError || 'Calculating Mapbox road route...'}
+              {routeStatusError || 'Calculating Google Maps road route...'}
             </Text>
           ) : (
             <Text style={styles.fareEstimateNote}>
@@ -2857,7 +2861,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <StatusBar style="dark" />
       <View style={styles.app}>
         {screen === 'Ride' && renderRideScreen()}
@@ -3226,13 +3230,22 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   searchResult: {
-    minHeight: 70,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
+    minHeight: 76,
+    marginBottom: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
+    backgroundColor: COLORS.white,
+    elevation: 0,
+    shadowColor: 'transparent',
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    shadowOffset: { width: 0, height: 0 },
   },
   searchResultIcon: {
     width: 38,

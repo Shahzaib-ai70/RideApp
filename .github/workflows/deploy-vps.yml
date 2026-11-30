@@ -38,9 +38,11 @@ jobs:
         run: npm run lint
 
       - name: Export production website
-        run: npm run build:web
+        run: |
+          test -n "$EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY" || { echo "::error::Add the EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY repository secret."; exit 1; }
+          npm run build:web
         env:
-          EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN }}
+          EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY: ${{ secrets.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY }}
 
       - name: Configure SSH
         env:
