@@ -100,6 +100,7 @@ const ROUTING_PROVIDER = Platform.OS === 'web' ? 'Google Maps' : 'Mapbox';
 const ROUTING_KEY_VARIABLE = Platform.OS === 'web'
   ? 'EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY'
   : 'EXPO_PUBLIC_MAPBOX_MOBILE_ACCESS_TOKEN';
+const SEARCH_SCOPE: SearchScope = Platform.OS === 'web' ? 'Worldwide' : 'Pakistan';
 const WHATSAPP_SUPPORT_NUMBER = (process.env.EXPO_PUBLIC_WHATSAPP_SUPPORT_NUMBER ?? '')
   .replace(/\D/g, '');
 const DEFAULT_REGION: MapViewport = {
@@ -314,7 +315,6 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const [mapPickAddress, setMapPickAddress] = useState('');
   const [mapType, setMapType] = useState<MapType>('standard');
   const [mapFullscreen, setMapFullscreen] = useState(false);
-  const [searchScope, setSearchScope] = useState<SearchScope>('Pakistan');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PlaceSuggestion[]>([]);
   const [searchingPlaces, setSearchingPlaces] = useState(false);
@@ -667,9 +667,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       const proximity = searchCenter ?? { latitude: region.latitude, longitude: region.longitude };
       const searchRequest = Platform.OS === 'web'
         ? import('./google-places.web').then(({ searchGooglePlaces }) => (
-          searchGooglePlaces(query, searchScope, proximity, controller.signal)
+          searchGooglePlaces(query, proximity, controller.signal)
         ))
-        : searchTomTomLocations(query, searchScope, proximity, controller.signal);
+        : searchTomTomLocations(query, SEARCH_SCOPE, proximity, controller.signal);
       void searchRequest
         .then(async (suggestions) => {
           if (controller.signal.aborted) return;
@@ -678,20 +678,26 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
             method: 'POST',
             signal: controller.signal,
             auth: false,
-            body: JSON.stringify({ query, scope: searchScope, proximity }),
+            body: JSON.stringify({ query, scope: SEARCH_SCOPE, proximity }),
           });
-          return photonSuggestions(photonPayload, searchScope);
+          return photonSuggestions(photonPayload, SEARCH_SCOPE);
         })
         .then((suggestions) => {
           if (!controller.signal.aborted) setSearchResults(suggestions ?? []);
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted && !searchTimedOut) return;
+          const errorMessage = error instanceof Error
+            ? error.message
+            : 'Could not search locations. Check your connection and try again.';
+          const googlePlacesDenied = Platform.OS === 'web'
+            && /403|permission denied|not authorized|ApiNotActivatedMapError|ApiTargetBlockedMapError/i
+              .test(errorMessage);
           setSearchError(searchTimedOut
             ? 'Location search timed out. Try again.'
-            : error instanceof Error
-              ? error.message
-              : 'Could not search locations. Check your connection and try again.');
+            : googlePlacesDenied
+              ? 'Google Places denied this request. Enable Places API and allow it for this browser key in Google Cloud.'
+              : errorMessage);
           setSearchResults([]);
         })
         .finally(() => {
@@ -705,7 +711,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       if (searchRequestTimeout !== null) clearTimeout(searchRequestTimeout);
       controller.abort();
     };
-  }, [destination, pickup, region.latitude, region.longitude, searchField, searchQuery, searchScope]);
+  }, [destination, pickup, region.latitude, region.longitude, searchField, searchQuery]);
 
   const updateSuggestedFare = useCallback((
     nextPickup: Coordinate | null,
@@ -1671,9 +1677,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
           <View>
             <Text style={styles.searchTitle}>Search {fieldTitle.toLowerCase()}</Text>
             <Text style={styles.searchSubtitle}>
-              {searchScope === 'Pakistan'
-                ? 'Search places across Pakistan'
-                : 'Search places anywhere in the world'}
+              {Platform.OS === 'web' ? 'Search places with Google Maps' : 'Search places across Pakistan'}
             </Text>
           </View>
         </View>
@@ -1719,30 +1723,6 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
             <Ionicons name="map-outline" size={19} color={COLORS.green} />
           </Pressable>
         </View>
-        <View style={styles.searchScopeRow}>
-          {(['Pakistan', 'Worldwide'] as const).map((scope) => {
-            const selected = searchScope === scope;
-            return (
-              <Pressable
-                key={scope}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                onPress={() => {
-                  if (scope === searchScope) return;
-                  setSearchScope(scope);
-                  setSearchResults([]);
-                  setSearchingPlaces(false);
-                  setSearchError('');
-                }}
-                style={[styles.searchScopeButton, selected && styles.searchScopeButtonSelected]}
-              >
-                <Text style={[styles.searchScopeText, selected && styles.searchScopeTextSelected]}>
-                  {scope === 'Pakistan' ? 'Pakistan' : 'Worldwide'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
         <ScrollView
           style={styles.searchResults}
           keyboardShouldPersistTaps="handled"
@@ -1754,7 +1734,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
             <Text style={styles.searchMessage}>{searchError}</Text>
           ) : searchQuery.trim().length < 3 ? (
             <Text style={styles.searchMessage}>
-              Type at least 3 letters to search {searchScope === 'Pakistan' ? 'Pakistan' : 'worldwide'}.
+              Type at least 3 letters to search.
             </Text>
           ) : searchResults.length === 0 ? (
             <Text style={styles.searchMessage}>No places found. Try a nearby area or landmark.</Text>
@@ -3192,23 +3172,6 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     fontSize: 14,
   },
-  searchScopeRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 11,
-    marginBottom: 4,
-  },
-  searchScopeButton: {
-    minHeight: 34,
-    paddingHorizontal: 13,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.paper,
-  },
-  searchScopeButtonSelected: { backgroundColor: '#0B786F' },
-  searchScopeText: { color: COLORS.muted, fontSize: 11, fontWeight: '700' },
-  searchScopeTextSelected: { color: COLORS.white },
   searchResults: { flex: 1, marginTop: 8 },
   searchLoading: { marginTop: 28 },
   searchMessage: {

@@ -1,5 +1,5 @@
 import type { MapPoint } from './ride-map.types';
-import type { PlaceSuggestion, SearchScope } from './place-search.types';
+import type { PlaceSuggestion } from './place-search.types';
 import { loadGoogleMaps } from './google-maps-loader.web';
 
 let autocompleteSessionToken: google.maps.places.AutocompleteSessionToken | null = null;
@@ -17,7 +17,6 @@ export function resetGooglePlacesSession() {
 
 export async function searchGooglePlaces(
   query: string,
-  scope: SearchScope,
   proximity: MapPoint,
   signal: AbortSignal,
 ): Promise<PlaceSuggestion[]> {
@@ -33,7 +32,6 @@ export async function searchGooglePlaces(
       center: { lat: proximity.latitude, lng: proximity.longitude },
       radius: 50000,
     },
-    ...(scope === 'Pakistan' ? { includedRegionCodes: ['pk'] } : {}),
   });
   throwIfAborted(signal);
 
@@ -44,7 +42,7 @@ export async function searchGooglePlaces(
       id: prediction.placeId,
       label: prediction.mainText?.text || prediction.text.text,
       detail: prediction.secondaryText?.text ?? '',
-      country: scope === 'Pakistan' ? 'Pakistan' : '',
+      country: '',
       point: null,
       precisionNote: 'Google Maps place',
       prediction,

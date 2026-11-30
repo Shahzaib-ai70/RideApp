@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import DriverScreen from '../components/DriverScreen';
 import DriverBottomNavigation from '../components/DriverBottomNavigation';
 import { pageMetadata } from '../lib/seo';
@@ -15,12 +16,12 @@ export function generateMetadata(): Metadata {
 
 export default function DriverRoute() {
   return (
-    <View style={styles.screen}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <View style={styles.content}>
         <DriverScreen />
       </View>
       <DriverBottomNavigation />
-    </View>
+    </SafeAreaView>
   );
 }
 

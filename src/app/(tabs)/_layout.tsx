@@ -1,11 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { APP_FONT_FAMILY } from '../../components/AppText';
 
 const GREEN = '#0B786F';
 const MUTED = '#71858D';
 
 export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tabs
       screenOptions={{
@@ -13,9 +16,10 @@ export default function TabLayout() {
         tabBarActiveTintColor: GREEN,
         tabBarInactiveTintColor: MUTED,
         tabBarStyle: {
-          height: 66,
+          height: 66 + insets.bottom,
           marginHorizontal: 12,
-          marginBottom: 8,
+          marginBottom: 0,
+          paddingBottom: insets.bottom,
           paddingHorizontal: 10,
           borderTopWidth: 0,
           borderTopLeftRadius: 23,

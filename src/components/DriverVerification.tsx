@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
-import { File as ExpoFile } from 'expo-file-system';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -49,9 +48,9 @@ type SelectedDocument = {
   mimeType: string;
   size: number;
   uri: string;
-  file?: ExpoFile;
   webFile?: File;
 };
+type NativeFilePart = { uri: string; name: string; type: string };
 
 const DOCUMENTS: { kind: DocumentKind; label: string; detail: string }[] = [
   { kind: 'cnic', label: 'CNIC, front and back', detail: 'One PDF or clear image showing both sides.' },
@@ -71,6 +70,25 @@ function mimeFromExtension(extension: string) {
   if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
   if (extension === 'png') return 'image/png';
   return '';
+}
+
+function appendSelectedDocument(formData: FormData, fieldName: string, selected: SelectedDocument) {
+  if (Platform.OS === 'web') {
+    if (!selected.webFile) {
+      throw new Error('Could not read the selected file. Please choose it again.');
+    }
+    formData.append(fieldName, selected.webFile, selected.name);
+    return;
+  }
+
+  const nativeFormData = formData as FormData & {
+    append(name: string, value: NativeFilePart): void;
+  };
+  nativeFormData.append(fieldName, {
+    uri: selected.uri,
+    name: selected.name,
+    type: selected.mimeType,
+  });
 }
 
 export default function DriverVerification({
@@ -128,9 +146,8 @@ export default function DriverVerification({
       }
 
       const webFile = Platform.OS === 'web' ? asset.file : undefined;
-      const file = Platform.OS === 'web' ? undefined : new ExpoFile(asset.uri);
       const size = asset.size ?? webFile?.size ?? 0;
-      if (size <= 0 || size > MAX_FILE_BYTES) {
+      if (!Number.isFinite(size) || size <= 0 || size > MAX_FILE_BYTES) {
         throw new Error('The file size could not be checked or it exceeds 10 MB. Choose a smaller file.');
       }
       const selected: SelectedDocument = {
@@ -138,7 +155,6 @@ export default function DriverVerification({
         mimeType,
         size,
         uri: asset.uri,
-        ...(file ? { file } : {}),
         ...(webFile ? { webFile } : {}),
       };
       if (kind === 'driver_photo') setDriverPhoto(selected);
@@ -180,21 +196,11 @@ export default function DriverVerification({
       for (const [index, document] of DOCUMENTS.entries()) {
         const selected = documents[document.kind];
         if (!selected) throw new Error(`Please add: ${document.label}.`);
-        const file = selected.webFile ?? selected.file;
-        if (!file) throw new Error(`Could not read the selected ${document.label.toLowerCase()} file. Please choose it again.`);
-        setProgress(`Preparing document ${index + 1} of ${DOCUMENTS.length}...`);
-        const content = await file.arrayBuffer();
-        formData.append(document.kind, new Blob([content], { type: selected.mimeType }), selected.name);
+        setProgress(`Adding document ${index + 1} of ${DOCUMENTS.length}...`);
+        appendSelectedDocument(formData, document.kind, selected);
       }
-      const photoFile = driverPhoto.webFile ?? driverPhoto.file;
-      if (!photoFile) throw new Error('Could not read the selected driver photo. Please choose it again.');
-      setProgress('Preparing driver photo...');
-      const photoContent = await photoFile.arrayBuffer();
-      formData.append(
-        'driver_photo',
-        new Blob([photoContent], { type: driverPhoto.mimeType }),
-        driverPhoto.name,
-      );
+      setProgress('Adding driver photo...');
+      appendSelectedDocument(formData, 'driver_photo', driverPhoto);
 
       setProgress('Uploading documents securely and submitting for review...');
       const result = await apiRequest<{ status: string }>('/driver/application', {
@@ -240,14 +246,7 @@ export default function DriverVerification({
       formData.append('vehicle_color', vehicleColor.trim());
       formData.append('vehicle_registration_number', registrationNumber.trim().toUpperCase());
       if (driverPhoto) {
-        const file = driverPhoto.webFile ?? driverPhoto.file;
-        if (!file) throw new Error('Could not read the selected driver photo. Please choose it again.');
-        const content = await file.arrayBuffer();
-        formData.append(
-          'driver_photo',
-          new Blob([content], { type: driverPhoto.mimeType }),
-          driverPhoto.name,
-        );
+        appendSelectedDocument(formData, 'driver_photo', driverPhoto);
       }
       const result = await apiRequest<{ success: boolean }>('/driver/profile', {
         method: 'POST',

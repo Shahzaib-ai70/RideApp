@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import {
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable, Text } from './AppText';
 import VehicleArt from './VehicleArt';
 
@@ -26,7 +26,7 @@ export default function DriverModeScreen() {
   const openDriverProcess = () => router.push('/driver');
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.screen}>
         <View style={styles.topBar}>
           <Pressable

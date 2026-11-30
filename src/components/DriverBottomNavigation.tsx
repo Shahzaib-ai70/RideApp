@@ -4,6 +4,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable, Text } from './AppText';
 
 const TABS = [
@@ -15,9 +16,13 @@ const TABS = [
 
 export default function DriverBottomNavigation() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   return (
-    <View accessibilityRole="tablist" style={styles.bar}>
+    <View
+      accessibilityRole="tablist"
+      style={[styles.bar, { height: 66 + insets.bottom, paddingBottom: insets.bottom }]}
+    >
       {TABS.map((tab) => {
         const selected = tab.route === null;
         const color = selected ? '#0B786F' : '#71858D';
@@ -42,9 +47,8 @@ export default function DriverBottomNavigation() {
 
 const styles = StyleSheet.create({
   bar: {
-    height: 66,
     marginHorizontal: 12,
-    marginBottom: 8,
+    marginBottom: 0,
     paddingHorizontal: 10,
     borderRadius: 23,
     borderWidth: 1,
