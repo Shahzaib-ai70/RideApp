@@ -14,7 +14,9 @@ import Busboy from 'busboy';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
 import { searchPhotonLocations } from './photon-search.mjs';
-import { searchTomTomLocations } from './tomtom-search.mjs';
+import { reverseGoogleGeocode } from './google-geocoding.mjs';
+import { getGooglePlaceDetails, searchGooglePlaces } from './google-places.mjs';
+import { getGoogleRoutes } from './google-routes.mjs';
 
 const { Pool } = pg;
 const scrypt = promisify(scryptCallback);
@@ -44,7 +46,7 @@ const config = {
   smtpUser: process.env.SMTP_USER ?? '',
   smtpPassword: process.env.SMTP_PASSWORD ?? '',
   smtpFrom: process.env.SMTP_FROM ?? '',
-  tomtomSearchApiKey: process.env.TOMTOM_API_KEY_SERVER ?? '',
+  googleMapsServerApiKey: process.env.GOOGLE_MAPS_SERVER_API_KEY ?? '',
 };
 
 if (!config.databaseUrl || !config.sessionSecret || config.sessionSecret.length < 32
@@ -100,6 +102,15 @@ function validMapsPoint(value) {
     && Number.isFinite(value.longitude)
     && value.longitude >= -180
     && value.longitude <= 180;
+}
+
+function mapsClientAddress(request) {
+  const forwardedFor = request.headers['x-forwarded-for'];
+  const proxyAddress = (Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor)
+    ?.split(',')
+    .at(-1)
+    ?.trim();
+  return proxyAddress || request.socket.remoteAddress || 'unknown';
 }
 
 function sendJson(response, status, value, headers = {}) {
@@ -802,27 +813,88 @@ async function route(request, response, url) {
     return;
   }
 
-  if (method === 'POST' && pathname === '/api/maps/location-search') {
-    const clientAddress = request.socket.remoteAddress ?? 'unknown';
-    enforceMapsRequestLimit(clientAddress, 'tomtom-location-search', 90);
-    if (!config.tomtomSearchApiKey) {
-      throw fail('TomTom Search is not configured on the API server.', 503);
-    }
+  if (method === 'POST' && pathname === '/api/maps/places-autocomplete') {
+    const clientAddress = mapsClientAddress(request);
+    enforceMapsRequestLimit(clientAddress, 'google-places-autocomplete', 120);
     const body = await readJson(request);
     const query = typeof body.query === 'string' ? body.query.trim() : '';
+    const scope = body.scope;
+    const proximity = body.proximity;
+    const sessionToken = typeof body.sessionToken === 'string' ? body.sessionToken : '';
     if (query.length < 3 || query.length > 200
-      || !['Pakistan', 'Worldwide'].includes(body.scope)
-      || (body.proximity !== null && body.proximity !== undefined
-        && !validMapsPoint(body.proximity))) {
+      || !['Pakistan', 'Worldwide'].includes(scope)
+      || (proximity !== null && proximity !== undefined && !validMapsPoint(proximity))
+      || (sessionToken && !/^[A-Za-z0-9_-]{1,128}$/.test(sessionToken))) {
       throw fail('Enter a search of 3 to 200 characters and a valid map search scope.');
     }
-    const suggestions = await searchTomTomLocations({
+    const suggestions = await searchGooglePlaces({
+      apiKey: config.googleMapsServerApiKey,
       query,
-      proximity: body.proximity,
-      scope: body.scope,
-      apiKey: config.tomtomSearchApiKey,
+      scope,
+      proximity,
+      sessionToken,
     });
     sendJson(response, 200, { suggestions });
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/api/maps/routes') {
+    const clientAddress = mapsClientAddress(request);
+    enforceMapsRequestLimit(clientAddress, 'google-routes', 60);
+    const body = await readJson(request);
+    const origin = body.origin;
+    const destination = body.destination;
+    const travelMode = body.travelMode;
+    if (!validMapsPoint(origin) || !validMapsPoint(destination)
+      || !['DRIVING', 'WALKING', 'BICYCLING'].includes(travelMode)) {
+      throw fail('Provide valid pickup and destination coordinates and a supported travel mode.');
+    }
+    if (Math.abs(origin.latitude - destination.latitude) < 0.000001
+      && Math.abs(origin.longitude - destination.longitude) < 0.000001) {
+      throw fail('Pickup and destination are the same location. Choose a different destination.');
+    }
+    const routes = await getGoogleRoutes({
+      apiKey: config.googleMapsServerApiKey,
+      origin,
+      destination,
+      travelMode,
+    });
+    sendJson(response, 200, { routes });
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/api/maps/place-details') {
+    const clientAddress = mapsClientAddress(request);
+    enforceMapsRequestLimit(clientAddress, 'google-place-details', 60);
+    const body = await readJson(request);
+    const placeId = typeof body.placeId === 'string' ? body.placeId.trim() : '';
+    const sessionToken = typeof body.sessionToken === 'string' ? body.sessionToken : '';
+    if (!/^[A-Za-z0-9_-]{1,300}$/.test(placeId)
+      || (sessionToken && !/^[A-Za-z0-9_-]{1,128}$/.test(sessionToken))) {
+      throw fail('Choose a valid Google Maps place.');
+    }
+    const place = await getGooglePlaceDetails({
+      apiKey: config.googleMapsServerApiKey,
+      placeId,
+      sessionToken,
+    });
+    sendJson(response, 200, place);
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/api/maps/reverse-geocode') {
+    const clientAddress = mapsClientAddress(request);
+    enforceMapsRequestLimit(clientAddress, 'google-reverse-geocode', 90);
+    const body = await readJson(request);
+    const point = body.point;
+    if (!validMapsPoint(point)) {
+      throw fail('Provide valid coordinates for reverse geocoding.');
+    }
+    const formattedAddress = await reverseGoogleGeocode({
+      apiKey: config.googleMapsServerApiKey,
+      point,
+    });
+    sendJson(response, 200, { formattedAddress });
     return;
   }
 

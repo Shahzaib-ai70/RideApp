@@ -16,7 +16,7 @@ function googleTravelMode(mode: RouteTravelMode) {
   }
 }
 
-export async function getMapboxDirections(
+export async function getGoogleDirections(
   origin: MapPoint,
   destination: MapPoint,
   travelMode: RouteTravelMode,
@@ -51,7 +51,7 @@ export async function getMapboxDirections(
   return options.slice(0, 3);
 }
 
-export async function getMapboxDrivingDuration(
+export async function getGoogleDrivingDuration(
   origin: MapPoint,
   destination: MapPoint,
   signal: AbortSignal,
@@ -74,7 +74,7 @@ export async function getMapboxDrivingDuration(
   return durationMillis / 1000;
 }
 
-export async function reverseMapboxGeocode(point: MapPoint, signal?: AbortSignal) {
+export async function reverseGoogleGeocode(point: MapPoint, signal?: AbortSignal) {
   await loadGoogleMaps();
   throwIfAborted(signal);
 

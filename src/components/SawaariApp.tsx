@@ -26,10 +26,10 @@ import type {
 } from './ride-map.types';
 import type { PlaceSuggestion, SearchScope } from './place-search.types';
 import {
-  getMapboxDrivingDuration as getDrivingDuration,
-  getMapboxDirections as getRideDirections,
-  reverseMapboxGeocode as reverseGeocode,
-} from './mapbox-services';
+  getGoogleDrivingDuration as getDrivingDuration,
+  getGoogleDirections as getRideDirections,
+  reverseGoogleGeocode as reverseGeocode,
+} from './maps-services';
 import { useInAppNotice } from './InAppNoticeProvider';
 import AccountPanel from './AccountPanel';
 import { useAuth } from '../lib/AuthContext';
@@ -93,13 +93,12 @@ type DriverArrivalEstimate = {
   durationSeconds: number | null;
 };
 
-const ROUTING_CONFIGURED = Boolean(Platform.OS === 'web'
-  ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY
-  : process.env.EXPO_PUBLIC_MAPBOX_MOBILE_ACCESS_TOKEN);
-const ROUTING_PROVIDER = Platform.OS === 'web' ? 'Google Maps' : 'Mapbox';
-const ROUTING_KEY_VARIABLE = Platform.OS === 'web'
-  ? 'EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY'
-  : 'EXPO_PUBLIC_MAPBOX_MOBILE_ACCESS_TOKEN';
+const ROUTING_CONFIGURED = Platform.OS !== 'web'
+  || Boolean(process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY);
+const ROUTING_PROVIDER = 'Google Maps';
+const ROUTING_SETUP_MESSAGE = Platform.OS === 'web'
+  ? 'Add EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY to .env.'
+  : 'Configure GOOGLE_MAPS_SERVER_API_KEY on the VPS and enable Routes API, Geocoding API, and Places API (New).';
 const SEARCH_SCOPE: SearchScope = Platform.OS === 'web' ? 'Worldwide' : 'Pakistan';
 const WHATSAPP_SUPPORT_NUMBER = (process.env.EXPO_PUBLIC_WHATSAPP_SUPPORT_NUMBER ?? '')
   .replace(/\D/g, '');
@@ -171,106 +170,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function photonSuggestions(value: unknown, scope: SearchScope): PlaceSuggestion[] {
-  if (!isRecord(value) || !Array.isArray(value.features)) return [];
-
-  const suggestions = value.features.flatMap((feature, index) => {
-    if (!isRecord(feature) || !isRecord(feature.geometry)
-      || !Array.isArray(feature.geometry.coordinates) || !isRecord(feature.properties)) return [];
-    const [longitude, latitude] = feature.geometry.coordinates;
-    if (typeof longitude !== 'number' || !Number.isFinite(longitude)
-      || longitude < -180 || longitude > 180
-      || typeof latitude !== 'number' || !Number.isFinite(latitude)
-      || latitude < -90 || latitude > 90) return [];
-    const properties = feature.properties;
-    const country = typeof properties.country === 'string' ? properties.country : '';
-    if (scope === 'Pakistan' && country !== 'Pakistan') return [];
-    const featureType = typeof properties.type === 'string' ? properties.type.toLowerCase() : '';
-    const osmValue = typeof properties.osm_value === 'string' ? properties.osm_value.toLowerCase() : '';
-    if (['city', 'town', 'village', 'municipality', 'county', 'state', 'country']
-      .includes(featureType) || ['city', 'town', 'village', 'administrative'].includes(osmValue)) {
-      return [];
-    }
-    const labelParts = [
-      properties.name,
-      properties.housenumber,
-      properties.street,
-    ].filter((part): part is string => typeof part === 'string' && part.length > 0);
-    const uniqueLabelParts = [...new Set(labelParts)];
-    if (uniqueLabelParts.length === 0) return [];
-    const context = [
-      properties.district,
-      properties.city,
-      properties.state,
-      properties.country,
-    ].filter((part): part is string => typeof part === 'string'
-      && !uniqueLabelParts.some((labelPart) => labelPart.toLowerCase() === part.toLowerCase()));
-    const id = typeof properties.osm_id === 'number' || typeof properties.osm_id === 'string'
-      ? String(properties.osm_id)
-      : String(index);
-    const isStreet = featureType === 'street' || ['road', 'primary', 'secondary', 'residential', 'service']
-      .includes(osmValue) || properties.osm_key === 'highway';
-    const isArea = featureType === 'locality' || ['locality', 'neighbourhood', 'neighborhood']
-      .includes(osmValue);
-    return [{
-      id: `${properties.osm_type ?? 'place'}-${id}`,
-      label: uniqueLabelParts.join(', '),
-      detail: [...new Set(context)].join(', ') || 'Place',
-      country,
-      point: { latitude, longitude },
-      precisionNote: isStreet
-        ? 'Approximate · street location'
-        : isArea ? 'Approximate · area location' : 'Map pin · confirm exact location',
-    }];
-  });
-  return suggestions.sort((left, right) => {
-    const leftApproximate = left.precisionNote?.startsWith('Approximate') ? 1 : 0;
-    const rightApproximate = right.precisionNote?.startsWith('Approximate') ? 1 : 0;
-    return leftApproximate - rightApproximate;
-  });
-}
-
-async function searchTomTomLocations(
-  query: string,
-  scope: SearchScope,
-  proximity: Coordinate,
-  signal: AbortSignal,
-): Promise<PlaceSuggestion[]> {
-  const body = JSON.stringify({ query, scope, proximity });
-  const payload = await apiRequest<unknown>('/maps/location-search', {
-    method: 'POST',
-    signal,
-    auth: false,
-    body,
-  });
-  if (!isRecord(payload) || !Array.isArray(payload.suggestions)) {
-    throw new Error('TomTom Search returned an invalid response.');
-  }
-  return payload.suggestions.flatMap((item): PlaceSuggestion[] => {
-    if (!isRecord(item) || typeof item.id !== 'string'
-      || typeof item.label !== 'string' || typeof item.detail !== 'string'
-      || !isCoordinate(item.point)
-      || typeof item.approximate !== 'boolean'
-      || typeof item.resultType !== 'string') return [];
-    return [{
-      id: `tomtom-${item.id}`,
-      label: item.label,
-      detail: item.detail,
-      country: scope === 'Pakistan' ? 'Pakistan' : '',
-      point: item.point,
-      precisionNote: item.approximate
-        ? 'Approximate · street location'
-        : item.resultType === 'POI' ? 'Place point' : 'Address point',
-    }];
-  });
-}
-
 function isCoordinate(value: unknown): value is Coordinate {
   return isRecord(value)
     && typeof value.latitude === 'number'
     && Number.isFinite(value.latitude)
     && typeof value.longitude === 'number'
     && Number.isFinite(value.longitude);
+}
+
+function isSameLocation(left: Coordinate, right: Coordinate) {
+  return Math.abs(left.latitude - right.latitude) < 0.000001
+    && Math.abs(left.longitude - right.longitude) < 0.000001;
 }
 
 function isRide(value: unknown): value is Ride {
@@ -373,7 +283,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const fareDistanceKm = routeDistanceKm ?? directDistanceKm;
   const suggestedFare = fareDistanceKm === null ? null : estimateFare(fareDistanceKm, vehicle);
   const routeStatusError = !ROUTING_CONFIGURED && pickup && destination
-    ? `${ROUTING_PROVIDER} is not configured. Add ${ROUTING_KEY_VARIABLE} to calculate real routes.`
+    ? `${ROUTING_PROVIDER} is not configured. ${ROUTING_SETUP_MESSAGE}`
     : routeError;
 
   useEffect(() => {
@@ -396,7 +306,14 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       if (!ROUTING_CONFIGURED) {
         setRouteOptions([]);
         setRouteDistanceKm(null);
-        setRouteError(`${ROUTING_PROVIDER} is not configured. Add ${ROUTING_KEY_VARIABLE} to calculate a road route.`);
+        setRouteError(`${ROUTING_PROVIDER} is not configured. ${ROUTING_SETUP_MESSAGE}`);
+        setRouteLoading(false);
+        return;
+      }
+      if (isSameLocation(pickup, destination)) {
+        setRouteOptions([]);
+        setRouteDistanceKm(null);
+        setRouteError('Pickup and destination are the same location. Choose a different destination.');
         setRouteLoading(false);
         return;
       }
@@ -407,6 +324,10 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       setSelectedRouteIndex(0);
       void getRideDirections(pickup, destination, routeTravelMode, controller.signal)
         .then((options) => {
+          if (controller.signal.aborted) return;
+          if (options.length === 0) {
+            throw new Error(`${ROUTING_PROVIDER} could not find a route for these locations.`);
+          }
           setRouteOptions(options);
           const index = Math.min(selectedRouteIndexRef.current, options.length - 1);
           setSelectedRouteIndex(index);
@@ -444,7 +365,14 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       if (!ROUTING_CONFIGURED) {
         setRouteOptions([]);
         setRouteDistanceKm(null);
-        setRouteError(`${ROUTING_PROVIDER} is not configured. Add ${ROUTING_KEY_VARIABLE} to .env to calculate a road route.`);
+        setRouteError(`${ROUTING_PROVIDER} is not configured. ${ROUTING_SETUP_MESSAGE}`);
+        setRouteLoading(false);
+        return;
+      }
+      if (isSameLocation(pickup, destination)) {
+        setRouteOptions([]);
+        setRouteDistanceKm(null);
+        setRouteError('Pickup and destination are the same location. Choose a different destination.');
         setRouteLoading(false);
         return;
       }
@@ -456,7 +384,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       void getRideDirections(pickup, destination, routeTravelMode, controller.signal)
         .then((options) => {
           if (controller.signal.aborted) return;
-          if (options.length === 0) throw new Error('Mapbox could not find a route for these locations.');
+          if (options.length === 0) {
+            throw new Error(`${ROUTING_PROVIDER} could not find a route for these locations.`);
+          }
           setRouteOptions(options);
           const index = Math.min(selectedRouteIndexRef.current, options.length - 1);
           setSelectedRouteIndex(index);
@@ -669,21 +599,12 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         ? import('./google-places.web').then(({ searchGooglePlaces }) => (
           searchGooglePlaces(query, proximity, controller.signal)
         ))
-        : searchTomTomLocations(query, SEARCH_SCOPE, proximity, controller.signal);
+        : import('./google-places.mobile').then(({ searchGooglePlaces }) => (
+          searchGooglePlaces(query, SEARCH_SCOPE, proximity, controller.signal)
+        ));
       void searchRequest
-        .then(async (suggestions) => {
-          if (controller.signal.aborted) return;
-          if (suggestions.length > 0 || Platform.OS === 'web') return suggestions;
-          const photonPayload = await apiRequest<unknown>('/maps/openstreetmap-search', {
-            method: 'POST',
-            signal: controller.signal,
-            auth: false,
-            body: JSON.stringify({ query, scope: SEARCH_SCOPE, proximity }),
-          });
-          return photonSuggestions(photonPayload, SEARCH_SCOPE);
-        })
         .then((suggestions) => {
-          if (!controller.signal.aborted) setSearchResults(suggestions ?? []);
+          if (!controller.signal.aborted) setSearchResults(suggestions);
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted && !searchTimedOut) return;
@@ -846,6 +767,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
           : 'Google Places could not start a search session.');
         return;
       }
+    } else {
+      const { resetGooglePlacesSession } = await import('./google-places.mobile');
+      resetGooglePlacesSession();
     }
     Keyboard.dismiss();
     setMapPickField(null);
@@ -905,11 +829,13 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     if (!searchField) return;
     const field = searchField;
     let selectedPlace = place;
-    if (Platform.OS === 'web' && !selectedPlace.point) {
+    if (!selectedPlace.point) {
       setSearchingPlaces(true);
       setSearchError('');
       try {
-        const { resolveGooglePlace } = await import('./google-places.web');
+        const { resolveGooglePlace } = Platform.OS === 'web'
+          ? await import('./google-places.web')
+          : await import('./google-places.mobile');
         selectedPlace = await resolveGooglePlace(place, new AbortController().signal);
       } catch (error: unknown) {
         setSearchError(error instanceof Error
@@ -1761,11 +1687,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
               </Pressable>
             ))
           )}
-          <Text style={styles.searchAttribution}>
-            {Platform.OS === 'web'
-              ? 'Place search by Google Maps'
-              : 'Search by TomTom · fallback data © OpenStreetMap contributors'}
-          </Text>
+          <Text style={styles.searchAttribution}>Place search by Google Maps</Text>
         </ScrollView>
       </View>
     );
@@ -2193,6 +2115,11 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
                   </Pressable>
                 ))}
               </View>
+              {routeTravelMode !== 'DRIVING' ? (
+                <Text style={styles.routeModeWarning}>
+                  Google walking and bicycling routes are in beta and may miss clear sidewalks, pedestrian paths, or bicycle paths. Check the route before travelling.
+                </Text>
+              ) : null}
               {routeOptions[selectedRouteIndex] ? (
                 <View style={styles.routeSummary}>
                   <Text style={styles.routeSummaryLabel}>Selected route</Text>
@@ -2314,11 +2241,11 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
                   Suggested fare: PKR {suggestedFare}
                 </Text>
                 <Text style={styles.fareEstimateNote}>
-                  {Platform.OS === 'web'
-                    ? ROUTING_CONFIGURED
-                      ? 'Google Maps road route'
-                      : 'Approximate direct distance; Google Maps route unavailable'
-                    : 'Direct-distance estimate'} · {fareDistanceKm.toFixed(1)} km · fare estimate only.
+                  {routeDistanceKm !== null
+                    ? `${ROUTING_PROVIDER} road route`
+                    : Platform.OS === 'web' && !ROUTING_CONFIGURED
+                      ? 'Approximate direct-distance estimate; Google Maps route unavailable'
+                      : 'Approximate direct-distance estimate'} · {fareDistanceKm.toFixed(1)} km · fare estimate only.
                 </Text>
               </View>
               <Pressable
@@ -2333,9 +2260,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
                 <Text style={styles.useSuggestionText}>Use</Text>
               </Pressable>
             </View>
-          ) : pickup && destination && Platform.OS === 'web' ? (
+          ) : pickup && destination ? (
             <Text style={styles.fareEstimateNote}>
-              {routeStatusError || 'Calculating Google Maps road route...'}
+              {routeStatusError || `Calculating ${ROUTING_PROVIDER} road route...`}
             </Text>
           ) : (
             <Text style={styles.fareEstimateNote}>
@@ -3214,8 +3141,9 @@ const styles = StyleSheet.create({
   searchResultPrecision: { marginTop: 4, color: COLORS.orange, fontSize: 9, fontWeight: '700' },
   searchAttribution: {
     paddingVertical: 14,
-    color: COLORS.muted,
-    fontSize: 9,
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '500',
     textAlign: 'center',
   },
   mapZoomPill: {
@@ -3431,6 +3359,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
   },
   routeModeRow: { flexDirection: 'row', gap: 7 },
+  routeModeWarning: {
+    marginTop: 7,
+    borderRadius: 8,
+    backgroundColor: '#FFF5D9',
+    color: '#765400',
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    fontSize: 10,
+    lineHeight: 14,
+  },
   routeModeButton: {
     minHeight: 36,
     flex: 1,

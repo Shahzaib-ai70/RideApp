@@ -35,7 +35,7 @@ const documents: Record<LegalDocumentKind, { title: string; sections: LegalSecti
         title: 'Service providers and sharing',
         paragraphs: [
           'Trip details needed to arrange a ride are shown to the relevant rider and driver. Authorized Sawaari reviewers can access driver application information and documents for application review.',
-          'When you use maps, routes, or address search, relevant search text or location coordinates may be sent to Mapbox, TomTom, or OpenStreetMap/Photon to provide those features. Email is sent through Sawaari’s email delivery provider. Sawaari also uses server and database infrastructure to operate the service.',
+          'When you use maps, routes, or address search, relevant search text or location coordinates may be sent to Google Maps Platform or OpenStreetMap/Photon to provide those features. Email is sent through Sawaari’s email delivery provider. Sawaari also uses server and database infrastructure to operate the service.',
           'Sawaari does not sell personal information. Information may also be disclosed when required by law or to protect users and the service, subject to applicable law.',
         ],
       },

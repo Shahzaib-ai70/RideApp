@@ -80,9 +80,12 @@ const adminPasswordConfirm = await secret('Re-enter admin password: ');
 if (adminPassword.length < 14 || adminPassword.length > 1024 || adminPassword !== adminPasswordConfirm) {
   throw new Error('Admin passwords must match and be between 14 and 1024 characters.');
 }
-const tomtomSearchApiKey = await secret(
-  'TomTom Search API key for location search (optional; input hidden): ',
+const googleMapsServerApiKey = await secret(
+  'Google server key for Places API (New), Routes API, and Geocoding API (input hidden): ',
 );
+if (!googleMapsServerApiKey.trim()) {
+  throw new Error('A Google server key for Places API (New), Routes API, and Geocoding API is required.');
+}
 const salt = randomBytes(16);
 const digest = await scrypt(adminPassword, salt, 64);
 const adminPasswordHash = `scrypt$${salt.toString('base64url')}$${digest.toString('base64url')}`;
@@ -107,7 +110,7 @@ const contents = [
   `SMTP_FROM=${JSON.stringify(smtpFrom)}`,
   `ADMIN_USERNAME=${JSON.stringify(adminUsername)}`,
   `ADMIN_PASSWORD_HASH=${JSON.stringify(adminPasswordHash)}`,
-  `TOMTOM_API_KEY_SERVER=${JSON.stringify(tomtomSearchApiKey)}`,
+  `GOOGLE_MAPS_SERVER_API_KEY=${JSON.stringify(googleMapsServerApiKey)}`,
   'PRIVATE_DOCUMENTS_DIR="/var/lib/sawaari/private-documents"',
   '',
 ].join('\n');
