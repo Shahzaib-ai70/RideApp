@@ -28,6 +28,7 @@ import {
   getMapboxDirections,
   reverseMapboxGeocode,
 } from './mapbox-services';
+import { retrieveGooglePlace, searchGooglePlaces } from './google-places.mobile';
 import { useInAppNotice } from './InAppNoticeProvider';
 import AccountPanel from './AccountPanel';
 import { useAuth } from '../lib/AuthContext';
@@ -36,6 +37,7 @@ import { RIDES_STORAGE_KEY } from '../lib/storageKeys';
 import VehicleArt from './VehicleArt';
 import RideChatModal from './RideChatModal';
 import SupportChatModal from './SupportChatModal';
+import { UI_DEPTH } from '../lib/uiTheme';
 
 type Coordinate = MapPoint;
 type MapViewport = Coordinate & { latitudeDelta: number; longitudeDelta: number };
@@ -50,6 +52,7 @@ type PlaceSuggestion = {
   detail: string;
   country: string;
   point: Coordinate | null;
+  googlePlaceId?: string;
   precisionNote?: string;
 };
 
@@ -682,10 +685,13 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
       }, 15000);
       const searchCenter = searchField === 'destination' ? pickup : destination;
       const proximity = searchCenter ?? { latitude: region.latitude, longitude: region.longitude };
-      void searchTomTomLocations(query, searchScope, proximity, controller.signal)
+      const locationSearch = Platform.OS === 'android'
+        ? searchGooglePlaces(query, searchScope, proximity, controller.signal)
+        : searchTomTomLocations(query, searchScope, proximity, controller.signal);
+      void locationSearch
         .then(async (suggestions) => {
           if (controller.signal.aborted) return;
-          if (suggestions.length > 0) return suggestions;
+          if (Platform.OS === 'android' || suggestions.length > 0) return suggestions;
           const params = new URLSearchParams({ q: query, limit: '10', lang: 'en' });
           if (searchScope === 'Pakistan') params.set('bbox', PAKISTAN_SEARCH_BOUNDS);
           params.set('lat', String(proximity.latitude));
@@ -896,11 +902,32 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     setMapPickAddress('');
   };
 
-  const selectPlace = (place: PlaceSuggestion) => {
+  const selectPlace = async (place: PlaceSuggestion) => {
     if (!searchField) return;
     const field = searchField;
     let selectedPoint = place.point;
     let selectedLabel = place.label;
+    if (!selectedPoint && place.googlePlaceId) {
+      setSearchingPlaces(true);
+      setSearchError('');
+      const controller = new AbortController();
+      const requestTimeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const details = await retrieveGooglePlace(place.googlePlaceId, controller.signal);
+        selectedPoint = details.point;
+        selectedLabel = details.label || selectedLabel;
+      } catch (error: unknown) {
+        setSearchError(controller.signal.aborted
+          ? 'Google Place Details timed out. Try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Could not load this Google Places result. Try again.');
+        setSearchingPlaces(false);
+        return;
+      } finally {
+        clearTimeout(requestTimeout);
+      }
+    }
     if (!selectedPoint) {
       setSearchError('This search result did not include a usable location.');
       setSearchingPlaces(false);
@@ -1689,7 +1716,8 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
                 key={place.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Select ${place.label}`}
-                onPress={() => selectPlace(place)}
+                disabled={searchingPlaces}
+                onPress={() => void selectPlace(place)}
                 style={styles.searchResult}
               >
                 <View style={styles.searchResultIcon}>
@@ -1707,7 +1735,9 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
             ))
           )}
           <Text style={styles.searchAttribution}>
-            Search by TomTom · fallback data © OpenStreetMap contributors
+            {Platform.OS === 'android'
+              ? 'Google Places'
+              : 'Search by TomTom · fallback data © OpenStreetMap contributors'}
           </Text>
         </ScrollView>
       </View>
@@ -3142,6 +3172,7 @@ const styles = StyleSheet.create({
   },
   mapZoomText: { color: COLORS.green, fontSize: 10, fontWeight: '700' },
   bookingSheet: {
+    ...UI_DEPTH.surfaceRaised,
     flexGrow: 0,
     flexShrink: 1,
     maxHeight: '68%',
@@ -3187,6 +3218,7 @@ const styles = StyleSheet.create({
   },
   trackingHeadingCopy: { flex: 1 },
   trackingRouteCard: {
+    ...UI_DEPTH.surface,
     paddingHorizontal: 13,
     paddingVertical: 11,
     borderRadius: 16,
@@ -3205,6 +3237,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.line,
   },
   trackingFareCard: {
+    ...UI_DEPTH.surface,
     padding: 13,
     borderRadius: 16,
     borderWidth: 1,
@@ -3269,6 +3302,7 @@ const styles = StyleSheet.create({
   },
   cashText: { color: COLORS.green, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
   routeCard: {
+    ...UI_DEPTH.surface,
     flexDirection: 'row',
     minHeight: 104,
     backgroundColor: COLORS.white,
@@ -3305,6 +3339,7 @@ const styles = StyleSheet.create({
   routePlaceholder: { fontWeight: '500', color: '#8996A1' },
   routeDivider: { height: 1, marginLeft: 9, backgroundColor: '#E9EFED' },
   routeOptionsCard: {
+    ...UI_DEPTH.surface,
     marginTop: 9,
     padding: 9,
     borderWidth: 1,
@@ -3356,6 +3391,7 @@ const styles = StyleSheet.create({
   sectionHint: { color: COLORS.muted, fontSize: 10, fontWeight: '600' },
   vehicleList: { gap: 9, paddingRight: 8 },
   vehicleCard: {
+    ...UI_DEPTH.surface,
     width: 82,
     height: 83,
     alignItems: 'center',
@@ -3364,11 +3400,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E6EFEC',
     backgroundColor: COLORS.white,
-    elevation: 3,
-    shadowColor: '#1B3A4B',
-    shadowOpacity: 0.08,
-    shadowRadius: 7,
-    shadowOffset: { width: 0, height: 3 },
   },
   vehicleCardSelected: { borderWidth: 1.5, borderColor: COLORS.green, backgroundColor: '#E7F7F1' },
   vehicleName: { marginTop: 5, color: COLORS.ink, fontSize: 11, fontWeight: '700' },
@@ -3461,7 +3492,7 @@ const styles = StyleSheet.create({
   tripList: { gap: 11, paddingBottom: 22 },
   localNotice: { padding: 12, borderRadius: 12, backgroundColor: '#EAF1F7', flexDirection: 'row', alignItems: 'center', gap: 8 },
   localNoticeText: { flex: 1, color: COLORS.green, fontSize: 10, fontWeight: '600' },
-  tripCard: { padding: 15, borderRadius: 19, borderWidth: 1, borderColor: '#E6EFEC', backgroundColor: COLORS.white, elevation: 3, shadowColor: '#173A4B', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  tripCard: { ...UI_DEPTH.surface, padding: 16, borderRadius: 20, borderColor: '#E6EFEC', backgroundColor: COLORS.white },
   tripCardHeader: { flexDirection: 'row', alignItems: 'center' },
   tripVehicle: { width: 39, height: 39, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2F5EF' },
   tripSummary: { flex: 1, marginLeft: 10 },
@@ -3498,6 +3529,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   acceptedDriverCard: {
+    ...UI_DEPTH.surface,
     marginTop: 12,
     padding: 13,
     gap: 11,
@@ -3647,7 +3679,7 @@ const styles = StyleSheet.create({
   noDrivers: { marginTop: 11, padding: 10, borderRadius: 10, color: COLORS.muted, backgroundColor: '#F4F7FA', fontSize: 10, lineHeight: 15 },
   errorBanner: { padding: 11, borderRadius: 11, backgroundColor: '#FBE9E8', color: COLORS.red, fontSize: 11 },
   addressNotice: { marginTop: 6, color: '#A96021', fontSize: 9, lineHeight: 13 },
-  profileHero: { position: 'relative', overflow: 'hidden', padding: 18, borderRadius: 23, backgroundColor: '#11283A', flexDirection: 'row', alignItems: 'center', elevation: 7, shadowColor: '#11283A', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
+  profileHero: { ...UI_DEPTH.surfaceRaised, position: 'relative', overflow: 'hidden', padding: 18, borderRadius: 23, backgroundColor: '#11283A', flexDirection: 'row', alignItems: 'center' },
   profileHeroGlow: { position: 'absolute', top: -38, right: 24, width: 128, height: 128, borderRadius: 64, backgroundColor: '#1C4E55', opacity: 0.75 },
   profileAvatar: { width: 54, height: 54, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#B5F1DF', borderWidth: 3, borderColor: '#FFFFFF' },
   profileCopy: { flex: 1, marginLeft: 12 },
@@ -3658,7 +3690,7 @@ const styles = StyleSheet.create({
   profileLegalLink: { color: COLORS.green, fontSize: 10, fontWeight: '700' },
   profileLegalSeparator: { color: COLORS.muted, fontSize: 10 },
   profileMenu: { marginTop: 14, gap: 8 },
-  menuItem: { minHeight: 66, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: '#E7EFED', backgroundColor: COLORS.white, flexDirection: 'row', alignItems: 'center', elevation: 2, shadowColor: '#173A4B', shadowOpacity: 0.05, shadowRadius: 5, shadowOffset: { width: 0, height: 2 } },
+  menuItem: { ...UI_DEPTH.surface, minHeight: 66, paddingHorizontal: 12, borderRadius: 17, borderColor: '#E7EFED', backgroundColor: COLORS.white, flexDirection: 'row', alignItems: 'center' },
   menuItemPressed: { opacity: 0.72 },
   menuIcon: { width: 39, height: 39, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2F5EF' },
   menuCopy: { flex: 1, marginLeft: 10 },

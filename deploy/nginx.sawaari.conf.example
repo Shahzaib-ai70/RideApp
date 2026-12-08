@@ -1,0 +1,46 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name sawaari.online www.sawaari.online;
+
+    root /var/www/sawaari/dist;
+    index index.html;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_comp_level 5;
+    gzip_types
+        text/plain
+        text/css
+        application/json
+        application/javascript
+        text/javascript
+        application/xml
+        text/xml
+        image/svg+xml;
+
+    location /api/ {
+        client_max_body_size 45m;
+        proxy_pass http://127.0.0.1:3210/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+        try_files $uri $uri.html $uri/ /index.html;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+    }
+
+    location ~* \.(?:js|css|png|jpg|jpeg|gif|svg|ico|webp|woff2?)$ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=604800, immutable";
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+}
