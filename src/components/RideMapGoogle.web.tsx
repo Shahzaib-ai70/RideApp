@@ -34,15 +34,20 @@ function acceptedVehicleIcon(vehicle: string): google.maps.Icon | google.maps.Sy
   if (vehicle !== 'Car' && vehicle !== 'Premium') return markerIcon('#0b786f', 14);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
     <circle cx="24" cy="24" r="22" fill="#0b786f" stroke="#fff" stroke-width="3"/>
-    <rect x="14" y="10" width="20" height="28" rx="7" fill="#f8fffd" stroke="#b9dcd5" stroke-width="1"/>
-    <path d="M18 17c0-2 1.5-3 3-3h6c1.5 0 3 1 3 3v4H18zM18 27h12v5H18z" fill="#16564f"/>
-    <path d="M19 11h10l2 4H17z" fill="#fff"/>
-    <path d="M18 24h12" stroke="#76b6a8" stroke-width="1.5"/>
-    <rect x="11" y="15" width="4" height="7" rx="2" fill="#183241"/>
-    <rect x="33" y="15" width="4" height="7" rx="2" fill="#183241"/>
-    <rect x="11" y="27" width="4" height="7" rx="2" fill="#183241"/>
-    <rect x="33" y="27" width="4" height="7" rx="2" fill="#183241"/>
-    <path d="M19 10h10l-1 2h-8z" fill="#d9f5ea"/>
+    <path d="M18 7c1.7-2 8.3-2 12 0l3 7 3 5v15c0 4-2 7-6 8H18c-4-1-6-4-6-8V19l3-5z" fill="#f8fffd" stroke="#b9dcd5" stroke-width="1"/>
+    <path d="M17 11h14l2 5H15z" fill="#d9f5ea"/>
+    <path d="M16 17c1-2 2-3 4-3h8c2 0 3 1 4 3l1 4H15z" fill="#16564f"/>
+    <path d="M15 23h18v5H15z" fill="#d9f5ea"/>
+    <path d="M16 30h16l-2 5H18z" fill="#16564f"/>
+    <path d="M18 36h12l-2 3h-8z" fill="#d9f5ea"/>
+    <rect x="10" y="14" width="4" height="8" rx="2" fill="#183241"/>
+    <rect x="34" y="14" width="4" height="8" rx="2" fill="#183241"/>
+    <rect x="10" y="27" width="4" height="8" rx="2" fill="#183241"/>
+    <rect x="34" y="27" width="4" height="8" rx="2" fill="#183241"/>
+    <rect x="15" y="8" width="3" height="3" rx="1" fill="#fff3c4"/>
+    <rect x="30" y="8" width="3" height="3" rx="1" fill="#fff3c4"/>
+    <rect x="15" y="37" width="3" height="2" rx="1" fill="#e79a54"/>
+    <rect x="30" y="37" width="3" height="2" rx="1" fill="#e79a54"/>
   </svg>`;
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,

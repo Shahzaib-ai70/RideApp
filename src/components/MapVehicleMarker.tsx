@@ -25,9 +25,15 @@ export default function MapVehicleMarker({
       <View style={[styles.tire, styles.rearLeftTire]} />
       <View style={[styles.tire, styles.rearRightTire]} />
       <View style={styles.carBody}>
-        <View style={styles.frontWindow} />
-        <View style={styles.rearWindow} />
-        <View style={styles.centerConsole} />
+        <View style={styles.hood} />
+        <View style={styles.frontWindshield} />
+        <View style={styles.roof} />
+        <View style={styles.rearWindshield} />
+        <View style={styles.trunk} />
+        <View style={[styles.headlight, styles.leftHeadlight]} />
+        <View style={[styles.headlight, styles.rightHeadlight]} />
+        <View style={[styles.taillight, styles.leftTaillight]} />
+        <View style={[styles.taillight, styles.rightTaillight]} />
       </View>
     </View>
   );
@@ -50,36 +56,79 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   carBody: {
-    width: 19,
-    height: 32,
+    width: 21,
+    height: 35,
     overflow: 'hidden',
-    borderRadius: 7,
+    borderRadius: 9,
     borderWidth: 1,
     borderColor: '#B9DCD5',
     backgroundColor: '#F8FFFD',
-    alignItems: 'center',
   },
-  frontWindow: {
-    width: 12,
-    height: 7,
-    marginTop: 6,
+  hood: {
+    position: 'absolute',
+    top: 2,
+    left: 5,
+    width: 9,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#D9F5EA',
+  },
+  frontWindshield: {
+    position: 'absolute',
+    top: 8,
+    left: 3,
+    width: 13,
+    height: 6,
     borderRadius: 3,
     backgroundColor: '#16564F',
   },
-  rearWindow: {
-    width: 12,
+  roof: {
+    position: 'absolute',
+    top: 15,
+    left: 3,
+    width: 13,
     height: 7,
-    marginTop: 5,
+    borderRadius: 3,
+    backgroundColor: '#D9F5EA',
+  },
+  rearWindshield: {
+    position: 'absolute',
+    top: 24,
+    left: 4,
+    width: 11,
+    height: 5,
     borderRadius: 2,
     backgroundColor: '#16564F',
   },
-  centerConsole: {
-    width: 2,
-    height: 4,
-    marginTop: 1,
+  trunk: {
+    position: 'absolute',
+    top: 30,
+    left: 5,
+    width: 9,
+    height: 2,
     borderRadius: 1,
-    backgroundColor: '#76B6A8',
+    backgroundColor: '#D9F5EA',
   },
+  headlight: {
+    position: 'absolute',
+    top: 1,
+    width: 3,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#FFF3C4',
+  },
+  leftHeadlight: { left: 2 },
+  rightHeadlight: { right: 2 },
+  taillight: {
+    position: 'absolute',
+    bottom: 1,
+    width: 3,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#E79A54',
+  },
+  leftTaillight: { left: 2 },
+  rightTaillight: { right: 2 },
   tire: {
     position: 'absolute',
     width: 4,
@@ -87,8 +136,8 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: '#183241',
   },
-  frontLeftTire: { top: 10, left: 10 },
-  frontRightTire: { top: 10, right: 10 },
-  rearLeftTire: { bottom: 10, left: 10 },
-  rearRightTire: { bottom: 10, right: 10 },
+  frontLeftTire: { top: 11, left: 9 },
+  frontRightTire: { top: 11, right: 9 },
+  rearLeftTire: { bottom: 11, left: 9 },
+  rearRightTire: { bottom: 11, right: 9 },
 });
