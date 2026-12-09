@@ -466,8 +466,8 @@ export default function DriverScreen() {
         subscription = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.Balanced,
-            timeInterval: 10000,
-            distanceInterval: 20,
+            timeInterval: 5000,
+            distanceInterval: 10,
           },
           (position) => {
             const nextPoint = {

@@ -33,8 +33,11 @@ function vehicleGlyph(vehicle: string) {
 
 function acceptedVehicleIcon(vehicle: string): google.maps.Icon | google.maps.Symbol {
   if (vehicle !== 'Car' && vehicle !== 'Premium') return markerIcon('#0b786f', 14);
-  const { colors, height, viewBox, width, bodyPath, detailPath, roadPath, wheels, windowPaths } = carMarkerArt;
+  const { colors, height, viewBox, width, bodyPath, detailPath, roadPath, wheels, windowPaths, pinPath } = carMarkerArt;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}">
+    <path d="${pinPath}" fill="#0b786f" stroke="#ffffff" stroke-width="12"/>
+    <circle cx="256" cy="38" r="26" fill="#ffffff"/>
+    <circle cx="256" cy="38" r="12" fill="#0b786f"/>
     <path d="${roadPath}" fill="none" stroke="${colors.accent}" stroke-width="14" stroke-linecap="round"/>
     <path d="${bodyPath}" fill="${colors.body}" stroke="${colors.outline}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
     ${windowPaths.map((path) => `<path d="${path}" fill="${colors.window}" stroke="${colors.outline}" stroke-width="8" stroke-linejoin="round"/>`).join('')}
@@ -46,7 +49,7 @@ function acceptedVehicleIcon(vehicle: string): google.maps.Icon | google.maps.Sy
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
     scaledSize: new google.maps.Size(width, height),
-    anchor: new google.maps.Point(width / 2, height / 2),
+    anchor: new google.maps.Point(width / 2, height),
   };
 }
 

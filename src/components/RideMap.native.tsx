@@ -236,7 +236,7 @@ export default function RideMap({
         <ViewAnnotation
           id="accepted-driver-marker"
           lngLat={toLngLat(acceptedDriverLocation)}
-          anchor="center"
+          anchor="bottom"
           title={acceptedDriverTitle}
           snippet={acceptedDriverDescription}
         >

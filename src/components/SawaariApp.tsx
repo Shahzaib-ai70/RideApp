@@ -572,7 +572,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     };
 
     void refreshMatches();
-    const timer = setInterval(() => void refreshMatches(), 10000);
+    const timer = setInterval(() => void refreshMatches(), 5000);
     return () => {
       active = false;
       clearInterval(timer);

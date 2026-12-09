@@ -164,7 +164,7 @@ function GoogleRideMap({
       {acceptedDriverLocation ? (
         <Marker
           coordinate={acceptedDriverLocation}
-          anchor={{ x: 0.5, y: 0.5 }}
+          anchor={{ x: 0.5, y: 1 }}
           title={acceptedDriverTitle}
           description={acceptedDriverDescription}
         >
