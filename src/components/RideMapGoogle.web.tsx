@@ -30,6 +30,27 @@ function vehicleGlyph(vehicle: string) {
   return '🚗';
 }
 
+function acceptedVehicleIcon(vehicle: string): google.maps.Icon | google.maps.Symbol {
+  if (vehicle !== 'Car' && vehicle !== 'Premium') return markerIcon('#0b786f', 14);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+    <circle cx="24" cy="24" r="22" fill="#0b786f" stroke="#fff" stroke-width="3"/>
+    <rect x="14" y="10" width="20" height="28" rx="7" fill="#f8fffd" stroke="#b9dcd5" stroke-width="1"/>
+    <path d="M18 17c0-2 1.5-3 3-3h6c1.5 0 3 1 3 3v4H18zM18 27h12v5H18z" fill="#16564f"/>
+    <path d="M19 11h10l2 4H17z" fill="#fff"/>
+    <path d="M18 24h12" stroke="#76b6a8" stroke-width="1.5"/>
+    <rect x="11" y="15" width="4" height="7" rx="2" fill="#183241"/>
+    <rect x="33" y="15" width="4" height="7" rx="2" fill="#183241"/>
+    <rect x="11" y="27" width="4" height="7" rx="2" fill="#183241"/>
+    <rect x="33" y="27" width="4" height="7" rx="2" fill="#183241"/>
+    <path d="M19 10h10l-1 2h-8z" fill="#d9f5ea"/>
+  </svg>`;
+  return {
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+    scaledSize: new google.maps.Size(48, 48),
+    anchor: new google.maps.Point(24, 24),
+  };
+}
+
 function SetupMessage() {
   return (
     <div className="sawaari-google-map-setup" role="status">
@@ -299,18 +320,23 @@ export default function RideMapGoogle(props: RideMapProps) {
       driverAnimationRef.current = null;
       return;
     }
+    const vehicle = props.acceptedDriverVehicle ?? '';
+    const isCar = vehicle === 'Car' || vehicle === 'Premium';
+    const icon = acceptedVehicleIcon(vehicle);
     if (!acceptedMarkerRef.current) {
       acceptedMarkerRef.current = new google.maps.Marker({
         map,
         position: { lat: location.latitude, lng: location.longitude },
         title: props.acceptedDriverTitle ?? 'Your driver',
-        icon: markerIcon('#0b786f', 14),
-        label: { text: vehicleGlyph(props.acceptedDriverVehicle ?? ''), fontSize: '18px' },
+        icon,
+        label: isCar ? undefined : { text: vehicleGlyph(vehicle), fontSize: '18px' },
         zIndex: 5,
       });
     } else {
       if (driverAnimationRef.current !== null) cancelAnimationFrame(driverAnimationRef.current);
       const marker = acceptedMarkerRef.current;
+      marker.setIcon(icon);
+      marker.setLabel(isCar ? null : { text: vehicleGlyph(vehicle), fontSize: '18px' });
       const start = marker.getPosition();
       const startTime = performance.now();
       const duration = 550;

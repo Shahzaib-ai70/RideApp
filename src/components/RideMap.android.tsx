@@ -8,6 +8,7 @@ import MapView, {
 } from 'react-native-maps';
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
+import MapVehicleMarker from './MapVehicleMarker';
 import type { MapPoint, RideMapProps } from './ride-map.types';
 
 const GREEN = '#0B786F';
@@ -167,9 +168,7 @@ function GoogleRideMap({
           title={acceptedDriverTitle}
           description={acceptedDriverDescription}
         >
-          <View style={styles.liveDriverMarker}>
-            <Ionicons name={vehicleIcon(acceptedDriverVehicle ?? '')} size={19} color={WHITE} />
-          </View>
+          <MapVehicleMarker vehicle={acceptedDriverVehicle ?? ''} />
         </Marker>
       ) : null}
     </MapView>
@@ -211,16 +210,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#537A8A',
     elevation: 3,
-  },
-  liveDriverMarker: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 3,
-    borderColor: WHITE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: GREEN,
-    elevation: 6,
   },
 });

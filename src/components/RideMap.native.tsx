@@ -10,6 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { CameraRef, ViewStateChangeEvent } from '@maplibre/maplibre-react-native';
+import MapVehicleMarker from './MapVehicleMarker';
 import type { MapPoint, RideMapProps } from './ride-map.types';
 
 const GREEN = '#0B786F';
@@ -239,9 +240,7 @@ export default function RideMap({
           title={acceptedDriverTitle}
           snippet={acceptedDriverDescription}
         >
-          <View style={styles.liveDriverMarker}>
-            <Ionicons name={vehicleIcon(acceptedDriverVehicle ?? '')} size={19} color={WHITE} />
-          </View>
+          <MapVehicleMarker vehicle={acceptedDriverVehicle ?? ''} />
         </ViewAnnotation>
       ) : null}
     </MapLibreMap>
@@ -289,16 +288,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#537A8A',
     elevation: 3,
-  },
-  liveDriverMarker: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 3,
-    borderColor: WHITE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: GREEN,
-    elevation: 6,
   },
 });
