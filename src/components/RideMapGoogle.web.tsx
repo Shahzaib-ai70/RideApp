@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RideMapProps } from './ride-map.types';
 import { loadGoogleMaps } from './google-maps-loader.web';
+import { DRIVER_CAR_MARKER_ART as carMarkerArt } from './driver-car-marker-art';
 import './ride-map.web.css';
 
 function mapTypeId(type: RideMapProps['mapType']): google.maps.MapTypeId {
@@ -32,27 +33,20 @@ function vehicleGlyph(vehicle: string) {
 
 function acceptedVehicleIcon(vehicle: string): google.maps.Icon | google.maps.Symbol {
   if (vehicle !== 'Car' && vehicle !== 'Premium') return markerIcon('#0b786f', 14);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-    <circle cx="24" cy="24" r="22" fill="#0b786f" stroke="#fff" stroke-width="3"/>
-    <path d="M18 7c1.7-2 8.3-2 12 0l3 7 3 5v15c0 4-2 7-6 8H18c-4-1-6-4-6-8V19l3-5z" fill="#f8fffd" stroke="#b9dcd5" stroke-width="1"/>
-    <path d="M17 11h14l2 5H15z" fill="#d9f5ea"/>
-    <path d="M16 17c1-2 2-3 4-3h8c2 0 3 1 4 3l1 4H15z" fill="#16564f"/>
-    <path d="M15 23h18v5H15z" fill="#d9f5ea"/>
-    <path d="M16 30h16l-2 5H18z" fill="#16564f"/>
-    <path d="M18 36h12l-2 3h-8z" fill="#d9f5ea"/>
-    <rect x="10" y="14" width="4" height="8" rx="2" fill="#183241"/>
-    <rect x="34" y="14" width="4" height="8" rx="2" fill="#183241"/>
-    <rect x="10" y="27" width="4" height="8" rx="2" fill="#183241"/>
-    <rect x="34" y="27" width="4" height="8" rx="2" fill="#183241"/>
-    <rect x="15" y="8" width="3" height="3" rx="1" fill="#fff3c4"/>
-    <rect x="30" y="8" width="3" height="3" rx="1" fill="#fff3c4"/>
-    <rect x="15" y="37" width="3" height="2" rx="1" fill="#e79a54"/>
-    <rect x="30" y="37" width="3" height="2" rx="1" fill="#e79a54"/>
+  const { colors, height, viewBox, width, bodyPath, detailPath, roadPath, wheels, windowPaths } = carMarkerArt;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}">
+    <path d="${roadPath}" fill="none" stroke="${colors.accent}" stroke-width="14" stroke-linecap="round"/>
+    <path d="${bodyPath}" fill="${colors.body}" stroke="${colors.outline}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    ${windowPaths.map((path) => `<path d="${path}" fill="${colors.window}" stroke="${colors.outline}" stroke-width="8" stroke-linejoin="round"/>`).join('')}
+    <path d="${detailPath}" fill="none" stroke="${colors.outline}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    ${wheels.map(({ cx, cy }) => `<circle cx="${cx}" cy="${cy}" r="42" fill="${colors.body}" stroke="${colors.outline}" stroke-width="12"/>`).join('')}
+    ${wheels.map(({ cx, cy }) => `<circle cx="${cx}" cy="${cy}" r="27" fill="${colors.body}" stroke="${colors.accent}" stroke-width="13"/>`).join('')}
+    ${wheels.map(({ cx, cy }) => `<circle cx="${cx}" cy="${cy}" r="12" fill="${colors.outline}"/>`).join('')}
   </svg>`;
   return {
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
-    scaledSize: new google.maps.Size(48, 48),
-    anchor: new google.maps.Point(24, 24),
+    scaledSize: new google.maps.Size(width, height),
+    anchor: new google.maps.Point(width / 2, height / 2),
   };
 }
 

@@ -1,5 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { DRIVER_CAR_MARKER_ART as art } from './driver-car-marker-art';
 
 const GREEN = '#0B786F';
 const WHITE = '#FFFFFF';
@@ -19,23 +21,77 @@ export default function MapVehicleMarker({
   }
 
   return (
-    <View style={styles.marker}>
-      <View style={[styles.tire, styles.frontLeftTire]} />
-      <View style={[styles.tire, styles.frontRightTire]} />
-      <View style={[styles.tire, styles.rearLeftTire]} />
-      <View style={[styles.tire, styles.rearRightTire]} />
-      <View style={styles.carBody}>
-        <View style={styles.hood} />
-        <View style={styles.frontWindshield} />
-        <View style={styles.roof} />
-        <View style={styles.rearWindshield} />
-        <View style={styles.trunk} />
-        <View style={[styles.headlight, styles.leftHeadlight]} />
-        <View style={[styles.headlight, styles.rightHeadlight]} />
-        <View style={[styles.taillight, styles.leftTaillight]} />
-        <View style={[styles.taillight, styles.rightTaillight]} />
-      </View>
-    </View>
+    <Svg
+      width={art.width}
+      height={art.height}
+      viewBox={art.viewBox}
+      accessibilityLabel="Car"
+    >
+      <Path
+        d={art.roadPath}
+        fill="none"
+        stroke={art.colors.accent}
+        strokeWidth={14}
+        strokeLinecap="round"
+      />
+      <Path
+        d={art.bodyPath}
+        fill={art.colors.body}
+        stroke={art.colors.outline}
+        strokeWidth={12}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {art.windowPaths.map((path) => (
+        <Path
+          key={path}
+          d={path}
+          fill={art.colors.window}
+          stroke={art.colors.outline}
+          strokeWidth={8}
+          strokeLinejoin="round"
+        />
+      ))}
+      <Path
+        d={art.detailPath}
+        fill="none"
+        stroke={art.colors.outline}
+        strokeWidth={8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {art.wheels.map(({ cx, cy }) => (
+        <Circle
+          key={`wheel-${cx}`}
+          cx={cx}
+          cy={cy}
+          r={42}
+          fill={art.colors.body}
+          stroke={art.colors.outline}
+          strokeWidth={12}
+        />
+      ))}
+      {art.wheels.map(({ cx, cy }) => (
+        <Circle
+          key={`accent-${cx}`}
+          cx={cx}
+          cy={cy}
+          r={27}
+          fill={art.colors.body}
+          stroke={art.colors.accent}
+          strokeWidth={13}
+        />
+      ))}
+      {art.wheels.map(({ cx, cy }) => (
+        <Circle
+          key={`hub-${cx}`}
+          cx={cx}
+          cy={cy}
+          r={12}
+          fill={art.colors.outline}
+        />
+      ))}
+    </Svg>
   );
 }
 
@@ -55,89 +111,4 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
     shadowOffset: { width: 0, height: 2 },
   },
-  carBody: {
-    width: 21,
-    height: 35,
-    overflow: 'hidden',
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: '#B9DCD5',
-    backgroundColor: '#F8FFFD',
-  },
-  hood: {
-    position: 'absolute',
-    top: 2,
-    left: 5,
-    width: 9,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: '#D9F5EA',
-  },
-  frontWindshield: {
-    position: 'absolute',
-    top: 8,
-    left: 3,
-    width: 13,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#16564F',
-  },
-  roof: {
-    position: 'absolute',
-    top: 15,
-    left: 3,
-    width: 13,
-    height: 7,
-    borderRadius: 3,
-    backgroundColor: '#D9F5EA',
-  },
-  rearWindshield: {
-    position: 'absolute',
-    top: 24,
-    left: 4,
-    width: 11,
-    height: 5,
-    borderRadius: 2,
-    backgroundColor: '#16564F',
-  },
-  trunk: {
-    position: 'absolute',
-    top: 30,
-    left: 5,
-    width: 9,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: '#D9F5EA',
-  },
-  headlight: {
-    position: 'absolute',
-    top: 1,
-    width: 3,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#FFF3C4',
-  },
-  leftHeadlight: { left: 2 },
-  rightHeadlight: { right: 2 },
-  taillight: {
-    position: 'absolute',
-    bottom: 1,
-    width: 3,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#E79A54',
-  },
-  leftTaillight: { left: 2 },
-  rightTaillight: { right: 2 },
-  tire: {
-    position: 'absolute',
-    width: 4,
-    height: 8,
-    borderRadius: 2,
-    backgroundColor: '#183241',
-  },
-  frontLeftTire: { top: 11, left: 9 },
-  frontRightTire: { top: 11, right: 9 },
-  rearLeftTire: { bottom: 11, left: 9 },
-  rearRightTire: { bottom: 11, right: 9 },
 });

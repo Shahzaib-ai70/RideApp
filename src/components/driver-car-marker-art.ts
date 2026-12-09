@@ -1,0 +1,23 @@
+export const DRIVER_CAR_MARKER_ART = {
+  viewBox: '0 125 512 260',
+  width: 76,
+  height: 38,
+  colors: {
+    outline: '#315F60',
+    body: '#F8FFFD',
+    window: '#E7F0EE',
+    accent: '#E60065',
+  },
+  roadPath: 'M11 371 H427',
+  bodyPath: 'M34 211 H46 C46 171 77 140 116 140 H278 L377 209 H419 C449 209 472 229 482 258 L488 283 V294 H421 C419 265 394 242 364 242 S309 265 307 294 H165 C163 265 138 242 108 242 S53 265 51 294 H40 C31 294 25 288 25 279 V228 C25 218 28 213 34 211 Z',
+  windowPaths: [
+    'M52 203 C52 173 76 150 108 150 H139 V203 Z',
+    'M153 150 H204 V203 H153 Z',
+    'M218 150 H276 L350 203 H218 Z',
+  ],
+  detailPath: 'M145 149 V205 M210 148 V205 M165 214 V287 M215 214 V287 M273 214 V287 M38 228 H58 M434 229 H461 M445 260 H477',
+  wheels: [
+    { cx: 108, cy: 290 },
+    { cx: 364, cy: 290 },
+  ],
+} as const;
