@@ -134,6 +134,12 @@ function dashboardNumber(value: number | string | undefined) {
   return Number(value ?? 0);
 }
 
+function completedToday(completedAt: string, now = new Date()) {
+  const completedDate = new Date(completedAt);
+  return Number.isFinite(completedDate.getTime())
+    && completedDate.toDateString() === now.toDateString();
+}
+
 function isDriverDashboard(value: unknown): value is DriverDashboard {
   if (typeof value !== 'object' || value === null) return false;
   const dashboard = value as Record<string, unknown>;
@@ -817,6 +823,14 @@ export default function DriverScreen() {
   }
 
   const topRequest = requests[0] ?? null;
+  const availableRequests = isOnline && !activeRide ? requests : [];
+  const todayRides = (dashboard?.recent_rides ?? []).filter((ride) => (
+    completedToday(ride.completed_at)
+  ));
+  const recentHistoryRides = (dashboard?.recent_rides ?? []).filter((ride) => (
+    !completedToday(ride.completed_at)
+  ));
+  const todayFares = todayRides.reduce((total, ride) => total + ride.offered_fare, 0);
 
   return (
     <View style={styles.screenRoot}>
@@ -849,13 +863,6 @@ export default function DriverScreen() {
           <Text style={styles.driverSupportText}>Contact Sawaari support</Text>
           <Ionicons name="arrow-forward" size={14} color={COLORS.lime} />
         </Pressable>
-      </View>
-      <View style={styles.notice}>
-        <Ionicons name="warning-outline" size={18} color={COLORS.orange} />
-        <Text style={styles.noticeText}>
-          Safety features are not operational yet: in-app emergency/SOS, calls, and trip sharing are unavailable.
-          Do not use Sawaari for real passenger trips until these protections are added.
-        </Text>
       </View>
       {dashboardLoading ? <ActivityIndicator color={COLORS.green} /> : null}
       {dashboardError ? (
@@ -1056,20 +1063,95 @@ export default function DriverScreen() {
       </View>
 
       {requestError ? <Text style={styles.error}>{requestError}</Text> : null}
-      {isOnline && !activeRide && requests.length === 0 && !requestError ? (
-        <View style={styles.empty}>
-          <Ionicons name="search-outline" size={26} color={COLORS.green} />
-          <Text style={styles.emptyTitle}>Looking for nearby requests</Text>
-          <Text style={styles.emptyCopy}>
-            Requests appear when the vehicle matches and pickup is within 10 km. Keep this screen open so your location can refresh.
-          </Text>
+      <View style={styles.historySection}>
+        <View style={styles.historyHeading}>
+          <View style={styles.sectionHeadingCopy}>
+            <Text style={styles.cardTitle}>Upcoming rides</Text>
+            <Text style={styles.cardSubtitle}>
+              {availableRequests.length
+                ? `${availableRequests.length} ride ${availableRequests.length === 1 ? 'request' : 'requests'} available to review`
+                : 'Go online to receive nearby ride requests.'}
+            </Text>
+          </View>
+          <View style={styles.upcomingCount}>
+            <Text style={styles.upcomingCountText}>{availableRequests.length}</Text>
+          </View>
+        </View>
+        {availableRequests.length ? availableRequests.map((request) => (
+          <View key={request.request_id} style={styles.upcomingRide}>
+            <View style={styles.upcomingRideIcon}>
+              <Ionicons
+                name={request.vehicle === 'Bike' ? 'bicycle' : 'car-sport'}
+                size={17}
+                color={COLORS.green}
+              />
+            </View>
+            <View style={styles.historyRideCopy}>
+              <Text numberOfLines={1} style={styles.historyRoute}>
+                {request.pickup_address} → {request.destination_address}
+              </Text>
+              <Text style={styles.historyMeta}>
+                {request.rider_name || 'Sawaari rider'} · {request.vehicle} · {request.distance_m < 1000
+                  ? `${Math.round(request.distance_m)} m away`
+                  : `${(request.distance_m / 1000).toFixed(1)} km away`}
+              </Text>
+              {request.my_offer_status === 'pending' ? (
+                <Text style={styles.offerStatus}>Your counter-offer is waiting for the rider.</Text>
+              ) : null}
+            </View>
+            <Text style={styles.historyFare}>{formatPkr(request.offered_fare)}</Text>
+          </View>
+        )) : (
+          <View style={styles.upcomingEmpty}>
+            <Ionicons
+              name={isOnline ? 'search-outline' : 'time-outline'}
+              size={20}
+              color={COLORS.green}
+            />
+            <Text style={styles.upcomingEmptyText}>
+              {isOnline
+                ? 'No nearby ride requests right now. New requests will appear here.'
+                : 'Your upcoming ride requests will appear here when you are online.'}
+            </Text>
+          </View>
+        )}
+      </View>
+      {dashboard ? (
+        <View style={styles.historySection}>
+          <View style={styles.historyHeading}>
+            <View style={styles.sectionHeadingCopy}>
+              <Text style={styles.cardTitle}>Today’s driver history</Text>
+              <Text style={styles.cardSubtitle}>
+                {todayRides.length} completed · {formatPkr(todayFares)} in fares
+              </Text>
+            </View>
+            <View style={styles.upcomingCount}>
+              <Text style={styles.upcomingCountText}>{todayRides.length}</Text>
+            </View>
+          </View>
+          {todayRides.length ? todayRides.map((ride) => (
+            <View key={ride.request_id} style={styles.historyRide}>
+              <View style={styles.historyRideCopy}>
+                <Text numberOfLines={1} style={styles.historyRoute}>
+                  {ride.pickup_address} → {ride.destination_address}
+                </Text>
+                <Text style={styles.historyMeta}>{ride.vehicle} · Today</Text>
+                <Text style={styles.historyPayment}>
+                  {ride.cash_collected ? 'Cash received' : 'Cash not confirmed'}
+                </Text>
+              </View>
+              <Text style={styles.historyFare}>{formatPkr(ride.offered_fare)}</Text>
+            </View>
+          )) : (
+            <Text style={styles.upcomingEmptyText}>No completed rides today yet.</Text>
+          )}
         </View>
       ) : null}
-      {dashboard?.recent_rides.length ? (
+      {recentHistoryRides.length ? (
         <View style={styles.historySection}>
-          <Text style={styles.cardTitle}>Completed rides</Text>
+          <Text style={styles.cardTitle}>Recent ride history</Text>
           <Text style={styles.cardSubtitle}>Your latest completed trips and recorded cash fares.</Text>
-          {dashboard.recent_rides.map((ride) => (
+          {recentHistoryRides.map((ride) => (
             <View key={ride.request_id} style={styles.historyRide}>
               <View style={styles.historyRideCopy}>
                 <Text numberOfLines={1} style={styles.historyRoute}>
@@ -1463,6 +1545,42 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
     backgroundColor: COLORS.white,
   },
+  historyHeading: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  upcomingCount: {
+    minWidth: 30,
+    height: 30,
+    paddingHorizontal: 8,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.lime,
+  },
+  upcomingCountText: { color: COLORS.green, fontSize: 12, fontWeight: '900' },
+  upcomingRide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 11,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+  },
+  upcomingRideIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E2F5EF',
+  },
+  upcomingEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+  },
+  upcomingEmptyText: { flex: 1, color: COLORS.muted, fontSize: 10, lineHeight: 15 },
   historyRide: {
     flexDirection: 'row',
     alignItems: 'flex-start',
