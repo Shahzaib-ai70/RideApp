@@ -2245,6 +2245,7 @@ async function route(request, response, url) {
     const user = await requireUser(request);
     const result = await pool.query(
       `select r.id as request_id, rider.display_name as rider_name, r.pickup_address,
+              r.pickup_latitude, r.pickup_longitude,
               r.destination_address, r.vehicle, r.offered_fare, 0::double precision as distance_m,
               r.created_at, null::text as my_offer_status, null::integer as my_offer_fare
        from ride_requests r join app_users rider on rider.id=r.rider_id

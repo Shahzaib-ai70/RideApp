@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
+import { File as ExpoFile } from 'expo-file-system';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,6 +12,7 @@ import {
 import { Pressable, Text, TextInput } from './AppText';
 import { apiRequest } from '../lib/api';
 import VehicleArt from './VehicleArt';
+import { createNativeFilePart, type NativeFilePart } from './driver-upload';
 
 const COLORS = {
   ink: '#12273A',
@@ -48,9 +50,9 @@ type SelectedDocument = {
   mimeType: string;
   size: number;
   uri: string;
+  file?: ExpoFile;
   webFile?: File;
 };
-type NativeFilePart = { uri: string; name: string; type: string };
 
 const DOCUMENTS: { kind: DocumentKind; label: string; detail: string }[] = [
   { kind: 'cnic', label: 'CNIC, front and back', detail: 'One PDF or clear image showing both sides.' },
@@ -81,14 +83,20 @@ function appendSelectedDocument(formData: FormData, fieldName: string, selected:
     return;
   }
 
-  const nativeFormData = formData as FormData & {
-    append(name: string, value: NativeFilePart): void;
+  if (!selected.file) {
+    throw new Error('Could not read the selected file. Please choose it again.');
+  }
+  const file = selected.file;
+  const filePart = createNativeFilePart(
+    selected.uri,
+    async () => new Uint8Array(await file.arrayBuffer()),
+    selected.name,
+    selected.mimeType,
+  );
+  const fileFormData = formData as FormData & {
+    append(name: string, value: NativeFilePart, fileName?: string): void;
   };
-  nativeFormData.append(fieldName, {
-    uri: selected.uri,
-    name: selected.name,
-    type: selected.mimeType,
-  });
+  fileFormData.append(fieldName, filePart, selected.name);
 }
 
 export default function DriverVerification({
@@ -146,6 +154,7 @@ export default function DriverVerification({
       }
 
       const webFile = Platform.OS === 'web' ? asset.file : undefined;
+      const file = Platform.OS === 'web' ? undefined : new ExpoFile(asset.uri);
       const size = asset.size ?? webFile?.size ?? 0;
       if (!Number.isFinite(size) || size <= 0 || size > MAX_FILE_BYTES) {
         throw new Error('The file size could not be checked or it exceeds 10 MB. Choose a smaller file.');
@@ -155,6 +164,7 @@ export default function DriverVerification({
         mimeType,
         size,
         uri: asset.uri,
+        ...(file ? { file } : {}),
         ...(webFile ? { webFile } : {}),
       };
       if (kind === 'driver_photo') setDriverPhoto(selected);

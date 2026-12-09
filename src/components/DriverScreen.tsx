@@ -10,13 +10,16 @@ import {
 import { Pressable, Text, TextInput } from './AppText';
 import AccountPanel from './AccountPanel';
 import DriverVerification from './DriverVerification';
+import RideMap from './RideMap';
 import RideChatModal from './RideChatModal';
 import VehicleArt from './VehicleArt';
 import SupportChatModal from './SupportChatModal';
 import type { DriverApplicationStatus, DriverApplicationSummary } from './DriverVerification';
 import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
-import type { MapPoint } from './ride-map.types';
+import { getGoogleRoutes } from './google-routes.mobile';
+import type { MapPoint, RideRouteOption } from './ride-map.types';
+import { getDriverPickupRegion, parsePickupPoint } from './driver-pickup-map';
 import { useInAppNotice } from './InAppNoticeProvider';
 
 type Vehicle = 'Bike' | 'Rickshaw' | 'Car' | 'Premium';
@@ -31,6 +34,9 @@ type NearbyRequest = {
   created_at: string;
   my_offer_status: 'pending' | 'rejected' | null;
   my_offer_fare: number | null;
+};
+type ActiveRide = NearbyRequest & {
+  pickupPoint: MapPoint | null;
 };
 type DriverRideHistory = {
   request_id: string;
@@ -181,8 +187,17 @@ export default function DriverScreen() {
   const [requests, setRequests] = useState<NearbyRequest[]>([]);
   const [offerAmounts, setOfferAmounts] = useState<Record<string, string>>({});
   const [sendingOfferId, setSendingOfferId] = useState<string | null>(null);
-  const [activeRide, setActiveRide] = useState<NearbyRequest | null>(null);
+  const [activeRide, setActiveRide] = useState<ActiveRide | null>(null);
   const [activeRideLoaded, setActiveRideLoaded] = useState(false);
+  const [pickupMapError, setPickupMapError] = useState('');
+  const [pickupRoute, setPickupRoute] = useState<{
+    requestId: string;
+    route: RideRouteOption;
+  } | null>(null);
+  const [pickupRouteError, setPickupRouteError] = useState<{
+    requestId: string;
+    message: string;
+  } | null>(null);
   const [requestError, setRequestError] = useState('');
   const [application, setApplication] = useState<DriverApplicationSummary | null>(null);
   const [applicationLoading, setApplicationLoading] = useState(true);
@@ -195,6 +210,10 @@ export default function DriverScreen() {
   const [lastPoint, setLastPoint] = useState<MapPoint | null>(null);
   const watch = useRef<Location.LocationSubscription | null>(null);
   const activeRideWatch = useRef<Location.LocationSubscription | null>(null);
+  const refreshActiveRide = useRef<(() => void) | null>(null);
+  const activeRideId = useRef<string | null>(null);
+  const pickupRouteRideId = useRef<string | null>(null);
+  const pickupRouteRequestedRideId = useRef<string | null>(null);
   const mounted = useRef(true);
   const applicationLoadVersion = useRef(0);
   const availabilityRestoreUser = useRef<string | null>(null);
@@ -316,12 +335,22 @@ export default function DriverScreen() {
             setRequestError('The server returned an invalid active ride.');
             return;
           }
-          setActiveRide((current) => current?.request_id === ride.request_id ? current : ride);
+          const nextRide: ActiveRide = {
+            ...ride,
+            pickupPoint: parsePickupPoint(ride),
+          };
+          setActiveRide((current) => current?.request_id === ride.request_id
+            ? { ...current, ...nextRide }
+            : nextRide);
+          setPickupMapError(nextRide.pickupPoint
+            ? ''
+            : 'The server did not provide the rider’s exact pickup coordinates. Update the VPS API to show the pickup map.');
           setIsOnline(false);
           watch.current?.remove();
           watch.current = null;
         } else {
           setActiveRide(null);
+          setPickupMapError('');
         }
       })
       .catch((error: unknown) => {
@@ -330,13 +359,71 @@ export default function DriverScreen() {
       .finally(() => {
         if (active) setActiveRideLoaded(true);
       });
+    refreshActiveRide.current = fetchActiveRide;
     void fetchActiveRide();
     const timer = setInterval(() => void fetchActiveRide(), 10000);
     return () => {
       active = false;
+      if (refreshActiveRide.current === fetchActiveRide) refreshActiveRide.current = null;
       clearInterval(timer);
     };
   }, [session]);
+
+  const activeRideRequestId = activeRide?.request_id ?? null;
+  const activePickupLatitude = activeRide?.pickupPoint?.latitude;
+  const activePickupLongitude = activeRide?.pickupPoint?.longitude;
+
+  useEffect(() => {
+    activeRideId.current = activeRideRequestId;
+    if (!activeRideRequestId) {
+      pickupRouteRideId.current = null;
+      pickupRouteRequestedRideId.current = null;
+      return;
+    }
+
+    if (pickupRouteRideId.current !== activeRideRequestId) {
+      pickupRouteRideId.current = activeRideRequestId;
+      pickupRouteRequestedRideId.current = null;
+    }
+    if (activePickupLatitude === undefined || activePickupLongitude === undefined || !lastPoint
+      || pickupRouteRequestedRideId.current === activeRideRequestId) return;
+
+    const requestId = activeRideRequestId;
+    pickupRouteRequestedRideId.current = requestId;
+    void getGoogleRoutes(
+      lastPoint,
+      { latitude: activePickupLatitude, longitude: activePickupLongitude },
+      'DRIVING',
+      new AbortController().signal,
+    )
+      .then((routes) => {
+        if (activeRideId.current !== requestId) return;
+        if (routes.length === 0) {
+          setPickupRouteError({
+            requestId,
+            message: 'A driving route could not be found. The map still marks the exact pickup point.',
+          });
+          return;
+        }
+        const route = routes[0];
+        if (route) setPickupRoute({ requestId, route });
+      })
+      .catch((error: unknown) => {
+        if (activeRideId.current === requestId) {
+          setPickupRouteError({
+            requestId,
+            message: error instanceof Error
+              ? `Route unavailable: ${error.message}`
+              : 'Route unavailable. The map still marks the exact pickup point.',
+          });
+        }
+      });
+  }, [
+    activePickupLatitude,
+    activePickupLongitude,
+    activeRideRequestId,
+    lastPoint,
+  ]);
 
   useEffect(() => {
     if (!session || !activeRide) return undefined;
@@ -609,7 +696,9 @@ export default function DriverScreen() {
         watch.current?.remove();
         watch.current = null;
         setIsOnline(false);
-        setActiveRide(request);
+        setActiveRide({ ...request, pickupPoint: null });
+        setPickupMapError('');
+        refreshActiveRide.current?.();
         setRequests([]);
         showMessage('Ride accepted', `You accepted the rider's fare of ${formatPkr(request.offered_fare)}.`);
         return;
@@ -854,6 +943,41 @@ export default function DriverScreen() {
           <Text style={styles.activeLabel}>ACTIVE RIDE</Text>
           <Text style={styles.requestFare}>PKR {activeRide.offered_fare}</Text>
           <Text style={styles.riderName}>Rider · {activeRide.rider_name || 'Sawaari rider'}</Text>
+          <View style={styles.pickupMapCard}>
+            <Text style={styles.pickupMapTitle}>Navigate to rider pickup</Text>
+            <Text style={styles.routeText}>{activeRide.pickup_address}</Text>
+            {activeRide.pickupPoint ? (
+              <View style={styles.pickupMap}>
+                <RideMap
+                  region={getDriverPickupRegion(lastPoint, activeRide.pickupPoint)}
+                  pickup={activeRide.pickupPoint}
+                  destination={null}
+                  locationGranted={Boolean(lastPoint)}
+                  onRegionChange={() => undefined}
+                  routeOptions={pickupRoute?.requestId === activeRide.request_id
+                    ? [pickupRoute.route] : []}
+                  acceptedDriverLocation={lastPoint}
+                  acceptedDriverVehicle={activeRide.vehicle}
+                  acceptedDriverTitle="Your location"
+                  acceptedDriverDescription="Your current driver location"
+                  followAcceptedDriver={false}
+                />
+              </View>
+            ) : (
+              <View style={styles.pickupMapPlaceholder}>
+                {pickupMapError
+                  ? <Text style={styles.pickupMapError}>{pickupMapError}</Text>
+                  : (
+                    <>
+                      <ActivityIndicator color={COLORS.green} />
+                      <Text style={styles.cardSubtitle}>Loading the rider’s exact pickup point…</Text>
+                    </>
+                  )}
+              </View>
+            )}
+            {pickupRouteError?.requestId === activeRide.request_id
+              ? <Text style={styles.pickupMapError}>{pickupRouteError.message}</Text> : null}
+          </View>
           <Text style={styles.routeText}>Pickup: {activeRide.pickup_address}</Text>
           <Text style={styles.routeText}>Drop-off: {activeRide.destination_address}</Text>
           <Text style={styles.routeText}>{activeRide.vehicle}</Text>
@@ -1316,6 +1440,11 @@ const styles = StyleSheet.create({
   emptyTitle: { marginTop: 9, color: COLORS.ink, fontSize: 14, fontWeight: '800' },
   emptyCopy: { marginTop: 4, color: COLORS.muted, fontSize: 11, textAlign: 'center' },
   requestCard: { padding: 17, borderRadius: 21, borderWidth: 1, borderColor: '#E6EFEC', backgroundColor: COLORS.white, gap: 9, elevation: 4, shadowColor: '#173A4B', shadowOpacity: 0.07, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  pickupMapCard: { marginTop: 4, padding: 11, borderRadius: 15, backgroundColor: '#F1F6F5', gap: 7 },
+  pickupMapTitle: { color: COLORS.ink, fontSize: 12, fontWeight: '800' },
+  pickupMap: { height: 250, overflow: 'hidden', borderRadius: 12, backgroundColor: '#DCE8E5' },
+  pickupMapPlaceholder: { minHeight: 130, alignItems: 'center', justifyContent: 'center', gap: 9, padding: 14, borderRadius: 12, backgroundColor: '#E7EFED' },
+  pickupMapError: { color: COLORS.red, fontSize: 10, lineHeight: 15 },
   paymentHint: { color: COLORS.orange, fontSize: 10, lineHeight: 15, fontWeight: '700' },
   locationSharingNote: { color: COLORS.green, fontSize: 10, lineHeight: 15, fontWeight: '600' },
   rideChatButton: { minHeight: 42, borderRadius: 11, backgroundColor: COLORS.green, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
