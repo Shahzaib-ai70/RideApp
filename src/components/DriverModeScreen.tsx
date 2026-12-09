@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   View,
@@ -8,6 +10,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable, Text } from './AppText';
 import VehicleArt from './VehicleArt';
+import { useAuth } from '../lib/AuthContext';
+import { apiRequest } from '../lib/api';
 
 const COLORS = {
   ink: '#F7FAFC',
@@ -20,10 +24,83 @@ const COLORS = {
   white: '#FFFFFF',
 };
 
+type DriverApplicationStatus = 'pending' | 'approved' | 'needs_changes' | 'rejected';
+type DriverAccountCheck =
+  | { userId: string; state: 'loading' | 'new' }
+  | { userId: string; state: 'existing'; status: DriverApplicationStatus }
+  | { userId: string; state: 'error'; message: string };
+const DRIVER_APPLICATION_STATUSES: DriverApplicationStatus[] = [
+  'pending',
+  'approved',
+  'needs_changes',
+  'rejected',
+];
+
 export default function DriverModeScreen() {
   const router = useRouter();
+  const { loading: authLoading, session } = useAuth();
+  const [driverAccountCheck, setDriverAccountCheck] = useState<DriverAccountCheck>({
+    userId: '',
+    state: 'loading',
+  });
+  const [retryCheck, setRetryCheck] = useState(0);
+  const userId = session?.user.id ?? null;
 
   const openDriverProcess = () => router.push('/driver');
+
+  useEffect(() => {
+    if (authLoading || !userId) return undefined;
+
+    let active = true;
+    void apiRequest<{ application: unknown }>('/driver/application')
+      .then(({ application }) => {
+        if (!active) return;
+        if (application === null) {
+          setDriverAccountCheck({ userId, state: 'new' });
+          return;
+        }
+        if (typeof application !== 'object'
+          || typeof (application as Record<string, unknown>).application_id !== 'string'
+          || !DRIVER_APPLICATION_STATUSES.includes(
+            (application as Record<string, unknown>).status as DriverApplicationStatus,
+          )) {
+          throw new Error('The server returned an invalid driver application.');
+        }
+        setDriverAccountCheck({
+          userId,
+          state: 'existing',
+          status: (application as Record<string, unknown>).status as DriverApplicationStatus,
+        });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setDriverAccountCheck({
+          userId,
+          state: 'error',
+          message: error instanceof Error ? error.message : 'Could not check your driver account.',
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authLoading, retryCheck, userId]);
+
+  const accountState: DriverAccountCheck = authLoading
+    ? { userId: userId ?? '', state: 'loading' }
+    : !userId
+      ? { userId: '', state: 'new' }
+      : driverAccountCheck.userId === userId
+        ? driverAccountCheck
+        : { userId, state: 'loading' };
+  const statusLabel = accountState.state === 'existing'
+    ? {
+      approved: 'Approved',
+      pending: 'Pending review',
+      needs_changes: 'Updates requested',
+      rejected: 'Review required',
+    }[accountState.status]
+    : '';
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
@@ -41,76 +118,120 @@ export default function DriverModeScreen() {
           <View style={styles.topBarSpacer} />
         </View>
 
-        <View style={styles.hero}>
-          <View style={styles.heroIcon}>
-            <VehicleArt vehicle="Car" selected size={38} />
+        {accountState.state === 'loading' ? (
+          <View style={styles.accountStateCard}>
+            <ActivityIndicator color={COLORS.lime} />
+            <Text style={styles.accountStateText}>Checking your driver account…</Text>
           </View>
-          <Text style={styles.heroTitle}>Earn with Sawaari</Text>
-          <Text style={styles.heroSubtitle}>
-            Your own driver workspace for nearby offers, availability, and recorded cash fares.
-          </Text>
-          <View style={styles.benefit}>
-            <Ionicons name="time-outline" size={19} color={COLORS.white} />
-            <Text style={styles.benefitText}>Flexible driving hours</Text>
+        ) : null}
+        {accountState.state === 'error' ? (
+          <View style={styles.accountStateCard}>
+            <Ionicons name="alert-circle-outline" size={24} color={COLORS.lime} />
+            <Text style={styles.accountStateText}>{accountState.message}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setDriverAccountCheck({ userId: accountState.userId, state: 'loading' });
+                setRetryCheck((count) => count + 1);
+              }}
+              style={styles.dashboardButton}
+            >
+              <Text style={styles.dashboardButtonText}>Try again</Text>
+            </Pressable>
           </View>
-          <View style={styles.benefit}>
-            <Ionicons name="cash-outline" size={19} color={COLORS.white} />
-            <Text style={styles.benefitText}>Agree the fare and collect cash directly</Text>
+        ) : null}
+        {accountState.state === 'existing' ? (
+          <View style={styles.accountStateCard}>
+            <View style={styles.heroIcon}>
+              <VehicleArt vehicle="Car" selected size={38} />
+            </View>
+            <Text style={styles.heroTitle}>Welcome back, driver</Text>
+            <Text style={styles.heroSubtitle}>Driver account · {statusLabel}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.replace('/driver')}
+              style={({ pressed }) => [styles.dashboardButton, pressed && styles.accountPressed]}
+            >
+              <Text style={styles.dashboardButtonText}>Go to dashboard</Text>
+              <Ionicons name="arrow-forward" size={18} color={COLORS.dark} />
+            </Pressable>
           </View>
-          <View style={styles.benefit}>
-            <Ionicons name="shield-checkmark-outline" size={19} color={COLORS.white} />
-            <Text style={styles.benefitText}>Driver documents reviewed before going online</Text>
-          </View>
-        </View>
+        ) : null}
 
-        <Text style={styles.sectionTitle}>Choose how you want to work</Text>
+        {accountState.state === 'new' ? (
+          <>
+            <View style={styles.hero}>
+              <View style={styles.heroIcon}>
+                <VehicleArt vehicle="Car" selected size={38} />
+              </View>
+              <Text style={styles.heroTitle}>Earn with Sawaari</Text>
+              <Text style={styles.heroSubtitle}>
+                Your own driver workspace for nearby offers, availability, and recorded cash fares.
+              </Text>
+              <View style={styles.benefit}>
+                <Ionicons name="time-outline" size={19} color={COLORS.white} />
+                <Text style={styles.benefitText}>Flexible driving hours</Text>
+              </View>
+              <View style={styles.benefit}>
+                <Ionicons name="cash-outline" size={19} color={COLORS.white} />
+                <Text style={styles.benefitText}>Agree the fare and collect cash directly</Text>
+              </View>
+              <View style={styles.benefit}>
+                <Ionicons name="shield-checkmark-outline" size={19} color={COLORS.white} />
+                <Text style={styles.benefitText}>Driver documents reviewed before going online</Text>
+              </View>
+            </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={openDriverProcess}
-          style={({ pressed }) => [styles.choiceCard, pressed && styles.pressed]}
-        >
-          <View style={styles.choiceIcon}>
-            <VehicleArt vehicle="Car" selected size={42} />
-          </View>
-          <View style={styles.choiceCopy}>
-            <Text style={styles.choiceTitle}>Driver</Text>
-            <Text style={styles.choiceDetail}>Apply, verify your vehicle, and find rides</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={21} color={COLORS.muted} />
-        </Pressable>
+            <Text style={styles.sectionTitle}>Choose how you want to work</Text>
 
-        <View style={[styles.choiceCard, styles.disabledCard]}>
-          <View style={[styles.choiceIcon, styles.disabledChoiceIcon]}>
-            <Ionicons name="cube-outline" size={29} color={COLORS.muted} />
-          </View>
-          <View style={styles.choiceCopy}>
-            <Text style={[styles.choiceTitle, styles.disabledText]}>Courier</Text>
-            <Text style={styles.choiceDetail}>Courier deliveries are not available yet</Text>
-          </View>
-          <Text style={styles.comingSoon}>SOON</Text>
-        </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={openDriverProcess}
+              style={({ pressed }) => [styles.choiceCard, pressed && styles.pressed]}
+            >
+              <View style={styles.choiceIcon}>
+                <VehicleArt vehicle="Car" selected size={42} />
+              </View>
+              <View style={styles.choiceCopy}>
+                <Text style={styles.choiceTitle}>Driver</Text>
+                <Text style={styles.choiceDetail}>Apply, verify your vehicle, and find rides</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={21} color={COLORS.muted} />
+            </Pressable>
 
-        <View style={styles.footer}>
-          <Text style={styles.accountHint}>
-            Already use Sawaari? Continue with your existing email and password.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={openDriverProcess}
-            style={({ pressed }) => [styles.accountButton, pressed && styles.accountPressed]}
-          >
-            <Text style={styles.accountButtonText}>I already have an account</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace('/(tabs)')}
-            style={styles.passengerButton}
-          >
-            <Ionicons name="navigate-outline" size={17} color={COLORS.muted} />
-            <Text style={styles.passengerButtonText}>Go to passenger mode</Text>
-          </Pressable>
-        </View>
+            <View style={[styles.choiceCard, styles.disabledCard]}>
+              <View style={[styles.choiceIcon, styles.disabledChoiceIcon]}>
+                <Ionicons name="cube-outline" size={29} color={COLORS.muted} />
+              </View>
+              <View style={styles.choiceCopy}>
+                <Text style={[styles.choiceTitle, styles.disabledText]}>Courier</Text>
+                <Text style={styles.choiceDetail}>Courier deliveries are not available yet</Text>
+              </View>
+              <Text style={styles.comingSoon}>SOON</Text>
+            </View>
+
+            <View style={styles.footer}>
+              <Text style={styles.accountHint}>
+                Already use Sawaari? Continue with your existing email and password.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={openDriverProcess}
+                style={({ pressed }) => [styles.accountButton, pressed && styles.accountPressed]}
+              >
+                <Text style={styles.accountButtonText}>I already have an account</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.replace('/(tabs)')}
+                style={styles.passengerButton}
+              >
+                <Ionicons name="navigate-outline" size={17} color={COLORS.muted} />
+                <Text style={styles.passengerButtonText}>Go to passenger mode</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -142,6 +263,30 @@ const styles = StyleSheet.create({
   },
   modeLabel: { color: COLORS.muted, fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
   topBarSpacer: { width: 40 },
+  accountStateCard: {
+    flexGrow: 1,
+    marginTop: 18,
+    padding: 22,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: COLORS.green,
+  },
+  accountStateText: { color: COLORS.white, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  dashboardButton: {
+    minHeight: 52,
+    alignSelf: 'stretch',
+    marginTop: 10,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.white,
+  },
+  dashboardButtonText: { color: COLORS.dark, fontSize: 14, fontWeight: '800' },
   hero: {
     marginTop: 18,
     padding: 21,
