@@ -2241,8 +2241,10 @@ async function route(request, response, url) {
     const result = await pool.query(
       `select r.id as request_id, rider.display_name as rider_name, r.pickup_address,
               r.pickup_latitude, r.pickup_longitude,
-              r.destination_address, r.vehicle, r.offered_fare, 0::double precision as distance_m,
-              r.created_at, null::text as my_offer_status, null::integer as my_offer_fare
+              r.destination_address, r.destination_latitude, r.destination_longitude,
+              r.vehicle, r.offered_fare, 0::double precision as distance_m,
+              r.created_at, null::text as my_offer_status, null::integer as my_offer_fare,
+              false as has_other_pending_offer
        from ride_requests r join app_users rider on rider.id=r.rider_id
        where r.driver_id=$1 and r.status='accepted' order by r.updated_at desc limit 1`,
       [user.id],

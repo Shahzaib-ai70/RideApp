@@ -5,11 +5,15 @@ export type MapRegion = MapPoint & {
   longitudeDelta: number;
 };
 
-export function parsePickupPoint(value: unknown): MapPoint | null {
+function parseMapPoint(
+  value: unknown,
+  latitudeKey: string,
+  longitudeKey: string,
+): MapPoint | null {
   if (typeof value !== 'object' || value === null) return null;
   const coordinates = value as Record<string, unknown>;
-  const latitudeValue = coordinates.pickup_latitude;
-  const longitudeValue = coordinates.pickup_longitude;
+  const latitudeValue = coordinates[latitudeKey];
+  const longitudeValue = coordinates[longitudeKey];
   if ((typeof latitudeValue !== 'number' && typeof latitudeValue !== 'string')
     || (typeof longitudeValue !== 'number' && typeof longitudeValue !== 'string')
     || (typeof latitudeValue === 'string' && !latitudeValue.trim())
@@ -25,21 +29,31 @@ export function parsePickupPoint(value: unknown): MapPoint | null {
   return { latitude, longitude };
 }
 
-export function getDriverPickupRegion(
+export function parsePickupPoint(value: unknown): MapPoint | null {
+  return parseMapPoint(value, 'pickup_latitude', 'pickup_longitude');
+}
+
+export function parseDestinationPoint(value: unknown): MapPoint | null {
+  return parseMapPoint(value, 'destination_latitude', 'destination_longitude');
+}
+
+export function getDriverRideRegion(
   driver: MapPoint | null,
   pickup: MapPoint,
+  destination: MapPoint | null = null,
 ): MapRegion {
-  if (!driver) {
-    return {
-      ...pickup,
-      latitudeDelta: 0.015,
-      longitudeDelta: 0.015,
-    };
-  }
+  const points = [driver, pickup, destination].filter((point): point is MapPoint => point !== null);
+  const latitudes = points.map((point) => point.latitude);
+  const longitudes = points.map((point) => point.longitude);
+  const minLatitude = Math.min(...latitudes);
+  const maxLatitude = Math.max(...latitudes);
+  const minLongitude = Math.min(...longitudes);
+  const maxLongitude = Math.max(...longitudes);
+
   return {
-    latitude: (driver.latitude + pickup.latitude) / 2,
-    longitude: (driver.longitude + pickup.longitude) / 2,
-    latitudeDelta: Math.max(Math.abs(driver.latitude - pickup.latitude) * 1.8, 0.015),
-    longitudeDelta: Math.max(Math.abs(driver.longitude - pickup.longitude) * 1.8, 0.015),
+    latitude: (minLatitude + maxLatitude) / 2,
+    longitude: (minLongitude + maxLongitude) / 2,
+    latitudeDelta: Math.max((maxLatitude - minLatitude) * 1.8, 0.015),
+    longitudeDelta: Math.max((maxLongitude - minLongitude) * 1.8, 0.015),
   };
 }

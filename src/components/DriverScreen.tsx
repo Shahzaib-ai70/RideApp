@@ -17,7 +17,11 @@ import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
 import { getGoogleRoutes } from './google-routes.mobile';
 import type { MapPoint, RideRouteOption } from './ride-map.types';
-import { getDriverPickupRegion, parsePickupPoint } from './driver-pickup-map';
+import {
+  getDriverRideRegion,
+  parseDestinationPoint,
+  parsePickupPoint,
+} from './driver-pickup-map';
 import { useInAppNotice } from './InAppNoticeProvider';
 
 type Vehicle = 'Bike' | 'Rickshaw' | 'Car' | 'Premium';
@@ -37,6 +41,7 @@ type NearbyRequest = {
 type DriverPage = 'dashboard' | 'history' | 'upcoming';
 type ActiveRide = NearbyRequest & {
   pickupPoint: MapPoint | null;
+  destinationPoint: MapPoint | null;
 };
 type DriverRideHistory = {
   request_id: string;
@@ -371,6 +376,7 @@ export default function DriverScreen() {
           const nextRide: ActiveRide = {
             ...ride,
             pickupPoint: parsePickupPoint(ride),
+            destinationPoint: parseDestinationPoint(ride),
           };
           setActiveRide((current) => current?.request_id === ride.request_id
             ? { ...current, ...nextRide }
@@ -731,7 +737,7 @@ export default function DriverScreen() {
         watch.current?.remove();
         watch.current = null;
         setIsOnline(false);
-        setActiveRide({ ...request, pickupPoint: null });
+        setActiveRide({ ...request, pickupPoint: null, destinationPoint: null });
         setPickupMapError('');
         refreshActiveRide.current?.();
         setRequests([]);
@@ -993,14 +999,18 @@ export default function DriverScreen() {
           <Text style={styles.requestFare}>PKR {activeRide.offered_fare}</Text>
           <Text style={styles.riderName}>Rider · {activeRide.rider_name || 'Sawaari rider'}</Text>
           <View style={styles.pickupMapCard}>
-            <Text style={styles.pickupMapTitle}>Navigate to rider pickup</Text>
+            <Text style={styles.pickupMapTitle}>Pickup and rider destination</Text>
             <Text style={styles.routeText}>{activeRide.pickup_address}</Text>
             {activeRide.pickupPoint ? (
               <View style={styles.pickupMap}>
                 <RideMap
-                  region={getDriverPickupRegion(lastPoint, activeRide.pickupPoint)}
+                  region={getDriverRideRegion(
+                    lastPoint,
+                    activeRide.pickupPoint,
+                    activeRide.destinationPoint,
+                  )}
                   pickup={activeRide.pickupPoint}
-                  destination={null}
+                  destination={activeRide.destinationPoint}
                   locationGranted={Boolean(lastPoint)}
                   onRegionChange={() => undefined}
                   routeOptions={pickupRoute?.requestId === activeRide.request_id
@@ -1024,6 +1034,11 @@ export default function DriverScreen() {
                   )}
               </View>
             )}
+            {activeRide.pickupPoint && !activeRide.destinationPoint ? (
+              <Text style={styles.pickupMapError}>
+                The rider’s destination coordinates are unavailable. Update the VPS API to show the drop-off pin.
+              </Text>
+            ) : null}
             {pickupRouteError?.requestId === activeRide.request_id
               ? <Text style={styles.pickupMapError}>{pickupRouteError.message}</Text> : null}
           </View>
