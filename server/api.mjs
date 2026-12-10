@@ -2124,24 +2124,23 @@ async function route(request, response, url) {
       const ride = request.rows[0];
       if (ride.rider_id === user.id) throw fail('You cannot respond to your own ride request.', 403);
 
-      const presence = await client.query(
-        `select vehicle, latitude, longitude from driver_presence
-         where user_id=$1 and is_online and updated_at > now() - interval '90 seconds'
-         for update`,
-        [user.id],
-      );
-      if (!presence.rowCount) throw fail('Go online with location enabled before responding.');
-      const driver = presence.rows[0];
-      if (ride.vehicle !== driver.vehicle) throw fail('Your vehicle does not match this ride request.', 409);
-      const distance = distanceMeters(
-        Number(driver.latitude),
-        Number(driver.longitude),
-        Number(ride.pickup_latitude),
-        Number(ride.pickup_longitude),
-      );
-      if (distance > 10000) throw fail('This ride request is outside your 10 km matching area.', 409);
-
       if (body.action === 'accept') {
+        const presence = await client.query(
+          `select vehicle, latitude, longitude from driver_presence
+           where user_id=$1 and is_online and updated_at > now() - interval '90 seconds'
+           for update`,
+          [user.id],
+        );
+        if (!presence.rowCount) throw fail('Go online with location enabled before responding.');
+        const driver = presence.rows[0];
+        if (ride.vehicle !== driver.vehicle) throw fail('Your vehicle does not match this ride request.', 409);
+        const distance = distanceMeters(
+          Number(driver.latitude),
+          Number(driver.longitude),
+          Number(ride.pickup_latitude),
+          Number(ride.pickup_longitude),
+        );
+        if (distance > 10000) throw fail('This ride request is outside your 10 km matching area.', 409);
         if (ride.driver_offer_status === 'pending') {
           throw fail('A fare offer is already waiting for the rider. Wait for their response.', 409);
         }

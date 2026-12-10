@@ -36,6 +36,11 @@ type NearbyRequest = {
   dismissed_by_me: boolean;
 };
 type DriverPage = 'dashboard' | 'history' | 'upcoming';
+type RespondToRideRequest = (
+  request: NearbyRequest,
+  action: 'accept' | 'reject',
+  automatic?: boolean,
+) => Promise<void>;
 type ActiveRide = NearbyRequest & {
   pickupPoint: MapPoint | null;
 };
@@ -69,6 +74,7 @@ type DriverDashboard = {
 };
 
 const VEHICLES: Vehicle[] = ['Bike', 'Rickshaw', 'Car', 'Premium'];
+const REQUEST_POPUP_DURATION_SECONDS = 15;
 const COLORS = {
   ink: '#12273A',
   muted: '#63798A',
@@ -214,6 +220,11 @@ export default function DriverScreen() {
     message: string;
   } | null>(null);
   const [requestError, setRequestError] = useState('');
+  const [requestCountdown, setRequestCountdown] = useState({
+    key: '',
+    seconds: REQUEST_POPUP_DURATION_SECONDS,
+  });
+  const [requestTimerGeneration, setRequestTimerGeneration] = useState(0);
   const [application, setApplication] = useState<DriverApplicationSummary | null>(null);
   const [applicationLoading, setApplicationLoading] = useState(true);
   const [applicationError, setApplicationError] = useState('');
@@ -232,6 +243,8 @@ export default function DriverScreen() {
   const mounted = useRef(true);
   const applicationLoadVersion = useRef(0);
   const availabilityRestoreUser = useRef<string | null>(null);
+  const timedRequestRef = useRef<NearbyRequest | null>(null);
+  const respondToRideRequestRef = useRef<RespondToRideRequest | null>(null);
   const showMessage = useCallback((title: string, message: string) => {
     notify({ title, message });
   }, [notify]);
@@ -699,11 +712,18 @@ export default function DriverScreen() {
     } catch (error: unknown) {
       showMessage('Could not send fare offer', error instanceof Error ? error.message : 'Please try again.');
     } finally {
+      if (timedRequestRef.current?.request_id === request.request_id) {
+        setRequestTimerGeneration((generation) => generation + 1);
+      }
       setSendingOfferId(null);
     }
   };
 
-  const respondToRideRequest = async (request: NearbyRequest, action: 'accept' | 'reject') => {
+  const respondToRideRequest = useCallback(async (
+    request: NearbyRequest,
+    action: 'accept' | 'reject',
+    automatic = false,
+  ) => {
     setSendingOfferId(request.request_id);
     try {
       await apiRequest('/driver/request-response', {
@@ -728,16 +748,70 @@ export default function DriverScreen() {
         delete next[request.request_id];
         return next;
       });
-      showMessage('Ride request rejected', 'This request was removed from your list. The rider can still match with other drivers.');
+      if (!automatic) {
+        showMessage('Ride request rejected', 'This request was removed from your list. The rider can still match with other drivers.');
+      }
     } catch (error: unknown) {
       showMessage(
-        action === 'accept' ? 'Could not accept this fare' : 'Could not reject this request',
+        action === 'accept'
+          ? 'Could not accept this fare'
+          : automatic
+            ? 'Could not remove the expired request'
+            : 'Could not reject this request',
         error instanceof Error ? error.message : 'Please try again.',
       );
     } finally {
+      if (timedRequestRef.current?.request_id === request.request_id) {
+        setRequestTimerGeneration((generation) => generation + 1);
+      }
       setSendingOfferId(null);
     }
-  };
+  }, [showMessage]);
+
+  const timedRequest = driverPage === 'dashboard'
+    && isOnline
+    && !activeRide
+    && application?.status === 'approved'
+    && requestsForUser === session?.user.id
+    ? requests.find((request) => !request.dismissed_by_me) ?? null
+    : null;
+  const requestTimerKey = timedRequest
+    ? `${timedRequest.request_id}:${requestTimerGeneration}`
+    : '';
+  const timedRequestBusy = sendingOfferId === timedRequest?.request_id;
+
+  useEffect(() => {
+    timedRequestRef.current = timedRequest;
+    respondToRideRequestRef.current = respondToRideRequest;
+  }, [respondToRideRequest, timedRequest]);
+
+  useEffect(() => {
+    const requestId = timedRequest?.request_id;
+    if (!requestId || timedRequestBusy) return undefined;
+
+    const countdown = setInterval(() => {
+      setRequestCountdown((current) => ({
+        key: requestTimerKey,
+        seconds: Math.max(
+          0,
+          (current.key === requestTimerKey
+            ? current.seconds
+            : REQUEST_POPUP_DURATION_SECONDS) - 1,
+        ),
+      }));
+    }, 1000);
+    const timeout = setTimeout(() => {
+      const request = timedRequestRef.current;
+      if (request?.request_id === requestId) {
+        void respondToRideRequestRef.current?.(request, 'reject', true);
+      }
+    }, REQUEST_POPUP_DURATION_SECONDS * 1000);
+
+    return () => {
+      clearInterval(countdown);
+      clearTimeout(timeout);
+    };
+  }, [requestTimerGeneration, requestTimerKey, timedRequestBusy, timedRequest?.request_id]);
 
   const completeRide = async () => {
     if (!activeRide) return;
@@ -848,16 +922,21 @@ export default function DriverScreen() {
   const requestAvailability = (request: NearbyRequest) => {
     if (request.dismissed_by_me) return 'You previously dismissed this request.';
     if (request.has_other_pending_offer) return 'Another driver has an offer pending with the rider.';
-    if (request.my_offer_status === 'pending') return 'Your fare offer is pending; you can update it.';
     if (request.vehicle !== vehicle) return `Requires a ${request.vehicle}; your approved vehicle is ${vehicle}.`;
+    if (activeRide) return 'Finish your active ride before responding.';
     if (!isOnline) return 'Go online with location enabled to respond.';
     if (request.distance_m === null) return 'Your live location is unavailable.';
     if (request.distance_m > 10000) return 'Outside the 10 km response area.';
-    if (activeRide) return 'Finish your active ride before responding.';
+    if (request.my_offer_status === 'pending') return 'Your fare offer is pending; you can update it.';
     return 'Available to respond';
   };
-  const eligibleRequests = currentRequests.filter(canRespondToRequest);
-  const topRequest = eligibleRequests[0] ?? null;
+  const visibleRequests = currentRequests.filter((request) => !request.dismissed_by_me);
+  const topRequest = visibleRequests[0] ?? null;
+  const requestSecondsLeft = sendingOfferId === topRequest?.request_id
+    ? REQUEST_POPUP_DURATION_SECONDS
+    : requestCountdown.key === requestTimerKey
+      ? requestCountdown.seconds
+      : REQUEST_POPUP_DURATION_SECONDS;
   const todayRides = (dashboard?.recent_rides ?? []).filter((ride) => (
     completedToday(ride.completed_at)
   ));
@@ -1075,12 +1154,12 @@ export default function DriverScreen() {
             </Text>
           </View>
           <View style={styles.upcomingCount}>
-            <Text style={styles.upcomingCountText}>{currentRequests.length}</Text>
+            <Text style={styles.upcomingCountText}>{visibleRequests.length}</Text>
           </View>
         </View>
         {requestsLoading ? <ActivityIndicator color={COLORS.green} /> : null}
         {requestError ? <Text style={styles.error}>{requestError}</Text> : null}
-        {currentRequests.length ? currentRequests.map((request) => (
+        {visibleRequests.length ? visibleRequests.map((request) => (
           <View key={request.request_id} style={styles.upcomingRide}>
             <View style={styles.upcomingRideIcon}>
               <Ionicons
@@ -1100,39 +1179,67 @@ export default function DriverScreen() {
               {request.my_offer_status === 'pending' ? (
                 <Text style={styles.offerStatus}>Your counter-offer is waiting for the rider.</Text>
               ) : null}
-              {canRespondToRequest(request) ? (
-                <View style={styles.requestActions}>
-                  {request.my_offer_status === 'pending' ? null : (
+              <View style={styles.requestActions}>
+                <View style={styles.requestPopupActions}>
+                  <Pressable
+                    disabled={sendingOfferId === request.request_id}
+                    onPress={() => void respondToRideRequest(request, 'reject')}
+                    style={({ pressed }) => [
+                      styles.rejectRequestButton,
+                      (pressed || sendingOfferId === request.request_id) && styles.disabledRequestAction,
+                    ]}
+                  >
+                    <Text style={styles.rejectRequestText}>Reject</Text>
+                  </Pressable>
+                  {request.my_offer_status === 'pending' ? (
+                    <View style={[styles.acceptRequestButton, styles.waitingRequestButton]}>
+                      <Text style={styles.waitingRequestText}>Offer pending</Text>
+                    </View>
+                  ) : (
                     <Pressable
-                      disabled={sendingOfferId === request.request_id}
+                      disabled={!canRespondToRequest(request) || sendingOfferId === request.request_id}
                       onPress={() => void respondToRideRequest(request, 'accept')}
-                      style={styles.acceptButton}
+                      style={({ pressed }) => [
+                        styles.acceptRequestButton,
+                        (pressed || !canRespondToRequest(request)
+                          || sendingOfferId === request.request_id) && styles.disabledRequestAction,
+                      ]}
                     >
-                      <Text style={styles.acceptText}>Accept {formatPkr(request.offered_fare)}</Text>
+                      <Text style={styles.acceptRequestText}>Accept fare</Text>
                     </Pressable>
                   )}
-                  <View style={styles.offerInputRow}>
-                    <TextInput
-                      accessibilityLabel={`Offer fare for ${request.pickup_address}`}
-                      keyboardType="number-pad"
-                      value={offerAmounts[request.request_id] ?? ''}
-                      onChangeText={(value) => setOfferAmounts((current) => ({
-                        ...current,
-                        [request.request_id]: value.replace(/[^0-9]/g, ''),
-                      }))}
-                      placeholder="Your fare"
-                      style={styles.offerInput}
-                    />
-                    <Pressable
-                      disabled={sendingOfferId === request.request_id}
-                      onPress={() => void sendFareOffer(request)}
-                      style={styles.offerButton}
-                    >
-                      <Text style={styles.offerButtonText}>Offer</Text>
-                    </Pressable>
-                  </View>
                 </View>
-              ) : null}
+                <View style={styles.offerInputRow}>
+                  <TextInput
+                    accessibilityLabel={`Offer fare for ${request.pickup_address}`}
+                    editable={canRespondToRequest(request)}
+                    keyboardType="number-pad"
+                    value={offerAmounts[request.request_id] ?? ''}
+                    onChangeText={(value) => setOfferAmounts((current) => ({
+                      ...current,
+                      [request.request_id]: value.replace(/[^0-9]/g, ''),
+                    }))}
+                    placeholder="Your fare"
+                    style={[
+                      styles.offerInput,
+                      !canRespondToRequest(request) && styles.disabledRequestAction,
+                    ]}
+                  />
+                  <Pressable
+                    disabled={!canRespondToRequest(request) || sendingOfferId === request.request_id}
+                    onPress={() => void sendFareOffer(request)}
+                    style={[
+                      styles.offerButton,
+                      (!canRespondToRequest(request) || sendingOfferId === request.request_id)
+                        && styles.disabledRequestAction,
+                    ]}
+                  >
+                    <Text style={styles.offerButtonText}>
+                      {request.my_offer_status === 'pending' ? 'Update offer' : 'Offer fare'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
             </View>
             <Text style={styles.historyFare}>{formatPkr(request.offered_fare)}</Text>
           </View>
@@ -1265,6 +1372,7 @@ export default function DriverScreen() {
               </View>
             </View>
           </View>
+          <Text style={styles.requestAvailability}>{requestAvailability(topRequest)}</Text>
           {topRequest.my_offer_status === 'pending' ? (
             <Text style={styles.offerStatus}>Your counter-offer is waiting for the rider. You can change it below.</Text>
           ) : topRequest.my_offer_status === 'rejected' ? (
@@ -1277,6 +1385,7 @@ export default function DriverScreen() {
               accessibilityLabel={`Your fare offer for ${topRequest.rider_name || 'ride request'}`}
               value={offerAmounts[topRequest.request_id]
                 ?? String(topRequest.my_offer_fare ?? topRequest.offered_fare)}
+              editable={canRespondToRequest(topRequest)}
               onChangeText={(text) => setOfferAmounts((current) => ({
                 ...current,
                 [topRequest.request_id]: text.replace(/[^\d]/g, ''),
@@ -1288,9 +1397,13 @@ export default function DriverScreen() {
             />
             <Pressable
               accessibilityRole="button"
-              disabled={sendingOfferId === topRequest.request_id}
+              disabled={!canRespondToRequest(topRequest) || sendingOfferId === topRequest.request_id}
               onPress={() => void sendFareOffer(topRequest)}
-              style={styles.counterOfferButton}
+              style={[
+                styles.counterOfferButton,
+                (!canRespondToRequest(topRequest) || sendingOfferId === topRequest.request_id)
+                  && styles.disabledRequestAction,
+              ]}
             >
               {sendingOfferId === topRequest.request_id
                 ? <ActivityIndicator size="small" color={COLORS.green} />
@@ -1319,11 +1432,12 @@ export default function DriverScreen() {
             ) : (
               <Pressable
                 accessibilityRole="button"
-                disabled={sendingOfferId === topRequest.request_id}
+                disabled={!canRespondToRequest(topRequest) || sendingOfferId === topRequest.request_id}
                 onPress={() => void respondToRideRequest(topRequest, 'accept')}
                 style={({ pressed }) => [
                   styles.acceptRequestButton,
-                  (pressed || sendingOfferId === topRequest.request_id) && styles.disabledRequestAction,
+                  (pressed || !canRespondToRequest(topRequest)
+                    || sendingOfferId === topRequest.request_id) && styles.disabledRequestAction,
                 ]}
               >
                 {sendingOfferId === topRequest.request_id
@@ -1337,11 +1451,16 @@ export default function DriverScreen() {
               </Pressable>
             )}
           </View>
-          {requests.length > 1 ? (
+          {visibleRequests.length > 1 ? (
             <Text style={styles.requestQueueNote}>
-              +{requests.length - 1} more nearby {requests.length === 2 ? 'request' : 'requests'} after this one
+              +{visibleRequests.length - 1} more open {visibleRequests.length === 2 ? 'request' : 'requests'} after this one
             </Text>
           ) : null}
+          <Text style={styles.requestQueueNote}>
+            {requestSecondsLeft > 0
+              ? `Hiding from Upcoming rides in ${requestSecondsLeft} seconds`
+              : 'Removing request…'}
+          </Text>
         </View>
       </View>
     ) : null}
