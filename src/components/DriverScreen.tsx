@@ -12,7 +12,6 @@ import AccountPanel from './AccountPanel';
 import DriverVerification from './DriverVerification';
 import RideMap from './RideMap';
 import RideChatModal from './RideChatModal';
-import VehicleArt from './VehicleArt';
 import type { DriverApplicationStatus, DriverApplicationSummary } from './DriverVerification';
 import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
@@ -251,7 +250,7 @@ export default function DriverScreen() {
         throw new Error('The server returned invalid driver dashboard data.');
       }
       setDashboard(result);
-      setDisplayName(result.profile.display_name);
+      setDisplayName(result.application?.full_name || result.profile.display_name);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Could not load driver account details.';
       setDashboardError(message === 'Not found.'
@@ -1037,33 +1036,6 @@ export default function DriverScreen() {
         </View>
       ) : null}
       <View style={styles.card}>
-        <Text style={styles.label}>Driver name</Text>
-        <TextInput
-          accessibilityLabel="Driver name"
-          value={displayName}
-          onChangeText={setDisplayName}
-          placeholder="Enter your name"
-          editable={!isOnline}
-          style={styles.nameInput}
-        />
-        <Text style={[styles.label, styles.vehicleLabel]}>Vehicle type</Text>
-        <View style={styles.vehicleRow}>
-          {VEHICLES.map((item) => (
-            <Pressable
-              key={item}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: vehicle === item }}
-              disabled={isOnline || application.vehicle_type !== item}
-              onPress={() => setVehicle(item)}
-              style={[styles.vehicleButton, vehicle === item && styles.vehicleSelected]}
-            >
-              <VehicleArt vehicle={item} selected={vehicle === item} size={36} />
-              <Text style={[styles.vehicleText, vehicle === item && styles.vehicleTextSelected]}>
-                {item}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: isOnline, disabled: busy || availabilityLoading }}
@@ -1236,9 +1208,6 @@ export default function DriverScreen() {
       ) : null}
       </>
       ) : null}
-      <Text style={styles.disclaimer}>
-        Cash tracking is an in-app record, not a money transfer. Electronic payments, payouts, navigation, live trip tracking, and emergency/SOS response are not connected. Contact Sawaari support for account and ride assistance.
-      </Text>
     </ScrollView>
     {driverPage === 'dashboard' && isOnline && !activeRide && topRequest ? (
       <View pointerEvents="box-none" style={styles.requestPopupLayer}>
@@ -1535,26 +1504,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
     backgroundColor: COLORS.white,
   },
-  label: { color: COLORS.ink, fontSize: 12, fontWeight: '800' },
-  nameInput: {
-    height: 45,
-    marginTop: 8,
-    paddingHorizontal: 11,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    color: COLORS.ink,
-    backgroundColor: COLORS.white,
-  },
-  vehicleLabel: { marginTop: 14 },
-  vehicleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  vehicleButton: { minWidth: 74, alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 9, borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.white },
-  vehicleSelected: { borderColor: COLORS.green, backgroundColor: '#E2F5EF' },
-  vehicleText: { color: COLORS.muted, fontSize: 11, fontWeight: '700' },
-  vehicleTextSelected: { color: COLORS.green },
   onlineButton: {
     minHeight: 48,
-    marginTop: 16,
+    marginTop: 0,
     borderRadius: 13,
     backgroundColor: COLORS.green,
     alignItems: 'center',
@@ -1660,5 +1612,4 @@ const styles = StyleSheet.create({
   driverOfferInput: { flex: 1, minWidth: 0, paddingVertical: 8, color: COLORS.ink, fontSize: 14, fontWeight: '800', textAlign: 'right' },
   acceptButton: { minHeight: 42, marginTop: 4, borderRadius: 11, backgroundColor: COLORS.lime, alignItems: 'center', justifyContent: 'center' },
   acceptText: { color: COLORS.green, fontSize: 12, fontWeight: '800' },
-  disclaimer: { marginTop: 10, color: COLORS.muted, fontSize: 10, lineHeight: 16 },
 });

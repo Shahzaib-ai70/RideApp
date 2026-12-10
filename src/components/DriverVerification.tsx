@@ -508,9 +508,6 @@ export default function DriverVerification({
           : <Text style={styles.submitText}>{isResubmission ? 'Resubmit for review' : 'Submit for review'}</Text>}
       </Pressable>
       {progress ? <Text style={styles.progress}>{progress}</Text> : null}
-      <Text style={styles.disclaimer}>
-        This app collects documents for manual review only. It does not verify identities against NADRA or government databases. Do not use this MVP for real passenger trips.
-      </Text>
     </View>
   );
 }
@@ -538,7 +535,6 @@ const styles = StyleSheet.create({
   disabledButton: { opacity: 0.7 },
   submitText: { color: COLORS.green, fontSize: 12, fontWeight: '800' },
   progress: { color: COLORS.green, fontSize: 10, textAlign: 'center' },
-  disclaimer: { color: COLORS.muted, fontSize: 9, lineHeight: 14 },
   statusCard: { padding: 16, alignItems: 'center', borderWidth: 1, borderColor: COLORS.line, borderRadius: 16, backgroundColor: COLORS.white, gap: 9 },
   statusIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#FFF2E5' },
   approvedIcon: { backgroundColor: '#EAF1F7' },
