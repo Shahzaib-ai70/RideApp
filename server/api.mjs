@@ -2083,11 +2083,7 @@ async function route(request, response, url) {
               case when r.driver_offer_id=$4 then r.driver_offer_status else null end as my_offer_status,
               case when r.driver_offer_id=$4 then r.driver_offer_fare else null end as my_offer_fare,
               coalesce((r.driver_offer_status='pending' and r.driver_offer_id<>$4), false)
-                as has_other_pending_offer,
-              exists (
-                select 1 from driver_request_dismissals dismissed
-                where dismissed.request_id=r.id and dismissed.driver_id=$3
-              ) as dismissed_by_me
+                as has_other_pending_offer
        from ride_requests r join app_users rider on rider.id=r.rider_id
        where r.status='searching' and r.rider_id<>$3
        order by r.created_at desc`,
@@ -2156,11 +2152,6 @@ async function route(request, response, url) {
           [user.id],
         );
       } else {
-        await client.query(
-          `insert into driver_request_dismissals (request_id, driver_id)
-           values ($1, $2) on conflict (request_id, driver_id) do nothing`,
-          [body.request_id, user.id],
-        );
         if (ride.driver_offer_id === user.id && ride.driver_offer_status === 'pending') {
           await client.query(
             `update ride_requests set driver_offer_status='rejected', updated_at=now()

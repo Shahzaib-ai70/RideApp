@@ -33,7 +33,6 @@ type NearbyRequest = {
   my_offer_status: 'pending' | 'rejected' | null;
   my_offer_fare: number | null;
   has_other_pending_offer: boolean;
-  dismissed_by_me: boolean;
 };
 type DriverPage = 'dashboard' | 'history' | 'upcoming';
 type RespondToRideRequest = (
@@ -120,7 +119,6 @@ function isNearbyRequest(value: unknown): value is NearbyRequest {
       || (typeof request.distance_m === 'number' && Number.isFinite(request.distance_m)))
     && typeof request.created_at === 'string'
     && typeof request.has_other_pending_offer === 'boolean'
-    && typeof request.dismissed_by_me === 'boolean'
     && (request.my_offer_status === null
       || request.my_offer_status === 'pending'
       || request.my_offer_status === 'rejected')
@@ -773,7 +771,7 @@ export default function DriverScreen() {
     && !activeRide
     && application?.status === 'approved'
     && requestsForUser === session?.user.id
-    ? requests.find((request) => !request.dismissed_by_me) ?? null
+    ? requests[0] ?? null
     : null;
   const requestTimerKey = timedRequest
     ? `${timedRequest.request_id}:${requestTimerGeneration}`
@@ -914,13 +912,11 @@ export default function DriverScreen() {
     isOnline
       && !activeRide
       && !request.has_other_pending_offer
-      && !request.dismissed_by_me
       && request.vehicle === vehicle
       && request.distance_m !== null
       && request.distance_m <= 10000
   );
   const requestAvailability = (request: NearbyRequest) => {
-    if (request.dismissed_by_me) return 'You previously dismissed this request.';
     if (request.has_other_pending_offer) return 'Another driver has an offer pending with the rider.';
     if (request.vehicle !== vehicle) return `Requires a ${request.vehicle}; your approved vehicle is ${vehicle}.`;
     if (activeRide) return 'Finish your active ride before responding.';
@@ -930,7 +926,7 @@ export default function DriverScreen() {
     if (request.my_offer_status === 'pending') return 'Your fare offer is pending; you can update it.';
     return 'Available to respond';
   };
-  const visibleRequests = currentRequests.filter((request) => !request.dismissed_by_me);
+  const visibleRequests = currentRequests;
   const topRequest = visibleRequests[0] ?? null;
   const requestSecondsLeft = sendingOfferId === topRequest?.request_id
     ? REQUEST_POPUP_DURATION_SECONDS
