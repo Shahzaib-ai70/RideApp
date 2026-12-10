@@ -1121,9 +1121,16 @@ export default function DriverScreen() {
               />
             </View>
             <View style={styles.historyRideCopy}>
-              <Text numberOfLines={1} style={styles.historyRoute}>
-                {request.pickup_address} → {request.destination_address}
-              </Text>
+              <View style={styles.upcomingRideRoute}>
+                <Text style={styles.upcomingRideRouteText}>
+                  <Text style={styles.requestCompactRouteLabel}>FROM </Text>
+                  {request.pickup_address}
+                </Text>
+                <Text style={styles.upcomingRideRouteText}>
+                  <Text style={styles.requestCompactRouteLabel}>TO </Text>
+                  {request.destination_address}
+                </Text>
+              </View>
               <Text style={styles.historyMeta}>
                 {request.rider_name || 'Sawaari rider'} · {request.vehicle} · {formatDistance(request.distance_m)}
               </Text>
@@ -1688,6 +1695,8 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.line,
   },
   historyRideCopy: { flex: 1 },
+  upcomingRideRoute: { gap: 2 },
+  upcomingRideRouteText: { color: COLORS.ink, fontSize: 10, lineHeight: 14, fontWeight: '700' },
   historyRoute: { color: COLORS.ink, fontSize: 11, fontWeight: '700' },
   historyMeta: { marginTop: 4, color: COLORS.muted, fontSize: 9 },
   historyPayment: { marginTop: 4, color: COLORS.green, fontSize: 9, fontWeight: '700' },
