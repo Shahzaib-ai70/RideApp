@@ -13,7 +13,6 @@ import DriverVerification from './DriverVerification';
 import RideMap from './RideMap';
 import RideChatModal from './RideChatModal';
 import VehicleArt from './VehicleArt';
-import SupportChatModal from './SupportChatModal';
 import type { DriverApplicationStatus, DriverApplicationSummary } from './DriverVerification';
 import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
@@ -71,8 +70,6 @@ type DriverDashboard = {
 };
 
 const VEHICLES: Vehicle[] = ['Bike', 'Rickshaw', 'Car', 'Premium'];
-const WHATSAPP_SUPPORT_NUMBER = (process.env.EXPO_PUBLIC_WHATSAPP_SUPPORT_NUMBER ?? '')
-  .replace(/\D/g, '');
 const COLORS = {
   ink: '#12273A',
   muted: '#63798A',
@@ -225,7 +222,6 @@ export default function DriverScreen() {
   const [dashboardError, setDashboardError] = useState('');
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [driverPage, setDriverPage] = useState<DriverPage>('dashboard');
-  const [supportChatVisible, setSupportChatVisible] = useState(false);
   const [rideChatVisible, setRideChatVisible] = useState(false);
   const [lastPoint, setLastPoint] = useState<MapPoint | null>(null);
   const watch = useRef<Location.LocationSubscription | null>(null);
@@ -874,35 +870,6 @@ export default function DriverScreen() {
   return (
     <View style={styles.screenRoot}>
     <ScrollView contentContainerStyle={styles.screen}>
-      <View style={styles.driverIntro}>
-        <View style={styles.driverIntroTop}>
-          <View style={styles.driverIntroCopy}>
-            <Text style={styles.driverIntroEyebrow}>SAWAARI · DRIVER STUDIO</Text>
-            <Text style={styles.driverIntroTitle}>Your road, your rhythm.</Text>
-          </View>
-          <VehicleArt
-            vehicle={VEHICLES.find((item) => item === application.vehicle_type) ?? 'Car'}
-            selected
-            size={56}
-          />
-        </View>
-        <Text style={styles.driverIntroSubtitle}>
-            Go online when you’re ready. Ride requests are listed in Upcoming rides.
-        </Text>
-        <View style={styles.driverLiveState}>
-          <View style={[styles.driverLiveDot, isOnline && styles.driverLiveDotOn]} />
-          <Text style={styles.driverLiveText}>{isOnline ? 'You’re visible to nearby riders' : 'You’re currently offline'}</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setSupportChatVisible(true)}
-          style={styles.driverSupportButton}
-        >
-          <Ionicons name="chatbubbles-outline" size={16} color={COLORS.lime} />
-          <Text style={styles.driverSupportText}>Contact Sawaari support</Text>
-          <Ionicons name="arrow-forward" size={14} color={COLORS.lime} />
-        </Pressable>
-      </View>
         <View style={styles.driverTabs}>
           {([
             ['dashboard', 'Dashboard'],
@@ -1409,13 +1376,6 @@ export default function DriverScreen() {
         </View>
       </View>
     ) : null}
-    <SupportChatModal
-      visible={supportChatVisible}
-      onClose={() => setSupportChatVisible(false)}
-      customerEmail={session?.user.email}
-      whatsappNumber={WHATSAPP_SUPPORT_NUMBER}
-      onSignIn={() => setSupportChatVisible(false)}
-    />
     <RideChatModal
       visible={rideChatVisible}
       onClose={() => setRideChatVisible(false)}
@@ -1510,23 +1470,11 @@ const styles = StyleSheet.create({
   eyebrow: { marginTop: 6, color: COLORS.green, fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
   title: { color: COLORS.ink, fontSize: 27, fontWeight: '800', letterSpacing: -0.8 },
   subtitle: { color: COLORS.muted, fontSize: 13, lineHeight: 19 },
-  driverIntro: { padding: 17, borderRadius: 23, gap: 11, backgroundColor: '#11283A', elevation: 7, shadowColor: '#11283A', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
-  driverIntroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  driverIntroCopy: { flex: 1 },
-  driverIntroEyebrow: { color: '#A8D9CC', fontSize: 9, fontWeight: '800', letterSpacing: 1.5 },
-  driverIntroTitle: { marginTop: 5, color: COLORS.white, fontSize: 23, fontWeight: '800', letterSpacing: -0.6 },
-  driverIntroSubtitle: { color: '#D0DFE2', fontSize: 11, lineHeight: 17 },
   driverTabs: { flexDirection: 'row', gap: 5, padding: 5, borderRadius: 14, backgroundColor: '#E8EFED' },
   driverTab: { flex: 1, minHeight: 42, paddingHorizontal: 5, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   driverTabSelected: { backgroundColor: COLORS.green },
   driverTabText: { color: COLORS.muted, fontSize: 10, fontWeight: '700', textAlign: 'center' },
   driverTabTextSelected: { color: COLORS.white, fontWeight: '800' },
-  driverLiveState: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.16)' },
-  driverLiveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#E79A54' },
-  driverLiveDotOn: { backgroundColor: '#52D5A9' },
-  driverLiveText: { color: '#D5E6E3', fontSize: 10, fontWeight: '600' },
-  driverSupportButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: '#5D7B83', backgroundColor: '#1C394A' },
-  driverSupportText: { color: COLORS.lime, fontSize: 10, fontWeight: '800' },
   card: { padding: 16, borderRadius: 20, borderWidth: 1, borderColor: '#E6EFEC', backgroundColor: COLORS.white, elevation: 3, shadowColor: '#173A4B', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sectionHeadingCopy: { flex: 1 },
