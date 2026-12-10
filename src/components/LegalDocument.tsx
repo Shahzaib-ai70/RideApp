@@ -35,6 +35,7 @@ const documents: Record<LegalDocumentKind, { title: string; sections: LegalSecti
         title: 'Service providers and sharing',
         paragraphs: [
           'Trip details needed to arrange a ride are shown to the relevant rider and driver. Authorized Sawaari reviewers can access driver application information and documents for application review.',
+          'Open ride requests from other users, including pickup and destination details, vehicle type, and fare, are visible to approved drivers in the driver app regardless of the request’s location. A rider’s name is hidden from other drivers while another driver’s fare offer is pending.',
           'When you use maps, routes, or address search, relevant search text or location coordinates may be sent to Google Maps Platform or OpenStreetMap/Photon to provide those features. Email is sent through Sawaari’s email delivery provider. Sawaari also uses server and database infrastructure to operate the service.',
           'Sawaari does not sell personal information. Information may also be disclosed when required by law or to protect users and the service, subject to applicable law.',
         ],
@@ -82,6 +83,7 @@ const documents: Record<LegalDocumentKind, { title: string; sections: LegalSecti
         title: 'Ride requests and fares',
         paragraphs: [
           'A rider may submit pickup and destination details, choose a vehicle type, and offer a fare. A driver may accept or respond with an offer. The rider and driver are responsible for confirming the final trip and fare with each other.',
+          'Approved drivers can browse open ride requests posted by other users regardless of pickup location. Responding to a request still requires the driver to be online, use the matching vehicle type, and be within the supported response area.',
           'Sawaari does not collect, hold, transfer, or electronically process fares. Any cash fare is exchanged directly between rider and driver. Sawaari does not currently provide electronic payments or payouts.',
           'Riders and drivers can cancel requests in the app. The current service does not provide an automated emergency-response or SOS service.',
         ],

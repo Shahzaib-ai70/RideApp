@@ -2060,33 +2060,38 @@ async function route(request, response, url) {
 
   if (method === 'GET' && pathname === '/api/driver/requests') {
     const user = await requireUser(request);
+    const approval = await pool.query(
+      `select 1 from driver_applications where user_id=$1 and status='approved'`,
+      [user.id],
+    );
+    if (!approval.rowCount) throw fail('Driver approval is required to view open ride requests.', 403);
     const presence = await pool.query(
-      `select vehicle, latitude, longitude from driver_presence
+      `select latitude, longitude from driver_presence
        where user_id=$1 and is_online and updated_at > now() - interval '90 seconds'`,
       [user.id],
     );
-    if (!presence.rowCount) {
-      sendJson(response, 200, []);
-      return;
-    }
-    const { vehicle, latitude, longitude } = presence.rows[0];
+    const latitude = presence.rows[0]?.latitude ?? null;
+    const longitude = presence.rows[0]?.longitude ?? null;
     const sqlDistance = distanceSql('r.pickup_latitude', 'r.pickup_longitude');
     const result = await pool.query(
-      `select r.id as request_id, rider.display_name as rider_name, r.pickup_address,
-              r.destination_address, r.vehicle, r.offered_fare, ${sqlDistance} as distance_m,
+      `select r.id as request_id,
+              case when r.driver_offer_status='pending' and r.driver_offer_id<>$4
+                then 'Sawaari rider' else coalesce(rider.display_name, 'Sawaari rider') end as rider_name,
+              r.pickup_address, r.destination_address, r.vehicle, r.offered_fare,
+              case when $1::double precision is null then null else ${sqlDistance} end as distance_m,
               r.created_at,
-              case when r.driver_offer_id=$5 then r.driver_offer_status else null end as my_offer_status,
-              case when r.driver_offer_id=$5 then r.driver_offer_fare else null end as my_offer_fare
+              case when r.driver_offer_id=$4 then r.driver_offer_status else null end as my_offer_status,
+              case when r.driver_offer_id=$4 then r.driver_offer_fare else null end as my_offer_fare,
+              coalesce((r.driver_offer_status='pending' and r.driver_offer_id<>$4), false)
+                as has_other_pending_offer,
+              exists (
+                select 1 from driver_request_dismissals dismissed
+                where dismissed.request_id=r.id and dismissed.driver_id=$3
+              ) as dismissed_by_me
        from ride_requests r join app_users rider on rider.id=r.rider_id
-       where r.status='searching' and r.vehicle=$3 and r.rider_id<>$4
-         and (r.driver_offer_status is distinct from 'pending' or r.driver_offer_id=$5)
-         and not exists (
-           select 1 from driver_request_dismissals dismissed
-           where dismissed.request_id=r.id and dismissed.driver_id=$4
-         )
-         and ${sqlDistance} <= 10000
-       order by distance_m, r.created_at limit 50`,
-      [latitude, longitude, vehicle, user.id, user.id],
+       where r.status='searching' and r.rider_id<>$3
+       order by r.created_at desc`,
+      [latitude, longitude, user.id, user.id],
     );
     sendJson(response, 200, result.rows);
     return;

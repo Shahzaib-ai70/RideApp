@@ -30,11 +30,14 @@ type NearbyRequest = {
   destination_address: string;
   vehicle: Vehicle;
   offered_fare: number;
-  distance_m: number;
+  distance_m: number | null;
   created_at: string;
   my_offer_status: 'pending' | 'rejected' | null;
   my_offer_fare: number | null;
+  has_other_pending_offer: boolean;
+  dismissed_by_me: boolean;
 };
+type DriverPage = 'dashboard' | 'history' | 'upcoming';
 type ActiveRide = NearbyRequest & {
   pickupPoint: MapPoint | null;
 };
@@ -111,9 +114,11 @@ function isNearbyRequest(value: unknown): value is NearbyRequest {
     && VEHICLES.includes(request.vehicle as Vehicle)
     && typeof request.offered_fare === 'number'
     && Number.isFinite(request.offered_fare)
-    && typeof request.distance_m === 'number'
-    && Number.isFinite(request.distance_m)
+    && (request.distance_m === null
+      || (typeof request.distance_m === 'number' && Number.isFinite(request.distance_m)))
     && typeof request.created_at === 'string'
+    && typeof request.has_other_pending_offer === 'boolean'
+    && typeof request.dismissed_by_me === 'boolean'
     && (request.my_offer_status === null
       || request.my_offer_status === 'pending'
       || request.my_offer_status === 'rejected')
@@ -128,6 +133,13 @@ function finiteNumber(value: unknown): value is number | string {
 
 function formatPkr(amount: number) {
   return `PKR ${Math.round(amount).toLocaleString()}`;
+}
+
+function formatDistance(distance: number | null) {
+  if (distance === null) return 'Distance unavailable';
+  return distance < 1000
+    ? `${Math.round(distance)} m away`
+    : `${(distance / 1000).toFixed(1)} km away`;
 }
 
 function dashboardNumber(value: number | string | undefined) {
@@ -191,6 +203,7 @@ export default function DriverScreen() {
   const [availabilityLoading, setAvailabilityLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [requests, setRequests] = useState<NearbyRequest[]>([]);
+  const [requestsForUser, setRequestsForUser] = useState<string | null>(null);
   const [offerAmounts, setOfferAmounts] = useState<Record<string, string>>({});
   const [sendingOfferId, setSendingOfferId] = useState<string | null>(null);
   const [activeRide, setActiveRide] = useState<ActiveRide | null>(null);
@@ -211,6 +224,7 @@ export default function DriverScreen() {
   const [dashboard, setDashboard] = useState<DriverDashboard | null>(null);
   const [dashboardError, setDashboardError] = useState('');
   const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [driverPage, setDriverPage] = useState<DriverPage>('dashboard');
   const [supportChatVisible, setSupportChatVisible] = useState(false);
   const [rideChatVisible, setRideChatVisible] = useState(false);
   const [lastPoint, setLastPoint] = useState<MapPoint | null>(null);
@@ -305,20 +319,24 @@ export default function DriverScreen() {
   }, [refreshDashboard]);
 
   useEffect(() => {
-    if (!isOnline || !session) return undefined;
+    if (!session || application?.status !== 'approved') return undefined;
     let active = true;
+    const userId = session.user.id;
     const fetchRequests = async () => {
       try {
         const data = await apiRequest<unknown>('/driver/requests');
         if (!active) return;
         if (!Array.isArray(data) || !data.every(isNearbyRequest)) {
-          setRequestError('The server returned an invalid nearby request list.');
-          return;
+          throw new Error('The server returned an invalid open request list.');
         }
         setRequests(data);
+        setRequestsForUser(userId);
         setRequestError('');
       } catch (error: unknown) {
-        if (active) setRequestError(error instanceof Error ? error.message : 'Could not load nearby requests.');
+        if (active) {
+          setRequestError(error instanceof Error ? error.message : 'Could not load open ride requests.');
+          setRequestsForUser(userId);
+        }
       }
     };
 
@@ -328,7 +346,7 @@ export default function DriverScreen() {
       active = false;
       clearInterval(timer);
     };
-  }, [isOnline, session]);
+  }, [application?.status, session]);
 
   useEffect(() => {
     if (!session) return undefined;
@@ -598,7 +616,6 @@ export default function DriverScreen() {
         watch.current?.remove();
         watch.current = null;
         setIsOnline(false);
-        setRequests([]);
         return;
       }
 
@@ -822,8 +839,30 @@ export default function DriverScreen() {
     );
   }
 
-  const topRequest = requests[0] ?? null;
-  const availableRequests = isOnline && !activeRide ? requests : [];
+  const requestsLoading = requestsForUser !== session?.user.id;
+  const currentRequests = requestsForUser === session?.user.id ? requests : [];
+  const canRespondToRequest = (request: NearbyRequest) => (
+    isOnline
+      && !activeRide
+      && !request.has_other_pending_offer
+      && !request.dismissed_by_me
+      && request.vehicle === vehicle
+      && request.distance_m !== null
+      && request.distance_m <= 10000
+  );
+  const requestAvailability = (request: NearbyRequest) => {
+    if (request.dismissed_by_me) return 'You previously dismissed this request.';
+    if (request.has_other_pending_offer) return 'Another driver has an offer pending with the rider.';
+    if (request.my_offer_status === 'pending') return 'Your fare offer is pending; you can update it.';
+    if (request.vehicle !== vehicle) return `Requires a ${request.vehicle}; your approved vehicle is ${vehicle}.`;
+    if (!isOnline) return 'Go online with location enabled to respond.';
+    if (request.distance_m === null) return 'Your live location is unavailable.';
+    if (request.distance_m > 10000) return 'Outside the 10 km response area.';
+    if (activeRide) return 'Finish your active ride before responding.';
+    return 'Available to respond';
+  };
+  const eligibleRequests = currentRequests.filter(canRespondToRequest);
+  const topRequest = eligibleRequests[0] ?? null;
   const todayRides = (dashboard?.recent_rides ?? []).filter((ride) => (
     completedToday(ride.completed_at)
   ));
@@ -848,7 +887,7 @@ export default function DriverScreen() {
           />
         </View>
         <Text style={styles.driverIntroSubtitle}>
-          Go online when you’re ready. Nearby ride offers appear here.
+            Go online when you’re ready. Ride requests are listed in Upcoming rides.
         </Text>
         <View style={styles.driverLiveState}>
           <View style={[styles.driverLiveDot, isOnline && styles.driverLiveDotOn]} />
@@ -864,6 +903,27 @@ export default function DriverScreen() {
           <Ionicons name="arrow-forward" size={14} color={COLORS.lime} />
         </Pressable>
       </View>
+        <View style={styles.driverTabs}>
+          {([
+            ['dashboard', 'Dashboard'],
+            ['history', 'Ride history'],
+            ['upcoming', 'Upcoming rides'],
+          ] as const).map(([page, label]) => (
+            <Pressable
+              key={page}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: driverPage === page }}
+              onPress={() => setDriverPage(page)}
+              style={[styles.driverTab, driverPage === page && styles.driverTabSelected]}
+            >
+              <Text style={[styles.driverTabText, driverPage === page && styles.driverTabTextSelected]}>
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {driverPage === 'dashboard' ? (
+        <>
       {dashboardLoading ? <ActivityIndicator color={COLORS.green} /> : null}
       {dashboardError ? (
         <View style={styles.error}>
@@ -1063,21 +1123,25 @@ export default function DriverScreen() {
       </View>
 
       {requestError ? <Text style={styles.error}>{requestError}</Text> : null}
+      </>
+      ) : null}
+      {driverPage === 'upcoming' ? (
+      <>
       <View style={styles.historySection}>
         <View style={styles.historyHeading}>
           <View style={styles.sectionHeadingCopy}>
             <Text style={styles.cardTitle}>Upcoming rides</Text>
             <Text style={styles.cardSubtitle}>
-              {availableRequests.length
-                ? `${availableRequests.length} ride ${availableRequests.length === 1 ? 'request' : 'requests'} available to review`
-                : 'Go online to receive nearby ride requests.'}
+              Open requests from riders, regardless of pickup location.
             </Text>
           </View>
           <View style={styles.upcomingCount}>
-            <Text style={styles.upcomingCountText}>{availableRequests.length}</Text>
+            <Text style={styles.upcomingCountText}>{currentRequests.length}</Text>
           </View>
         </View>
-        {availableRequests.length ? availableRequests.map((request) => (
+        {requestsLoading ? <ActivityIndicator color={COLORS.green} /> : null}
+        {requestError ? <Text style={styles.error}>{requestError}</Text> : null}
+        {currentRequests.length ? currentRequests.map((request) => (
           <View key={request.request_id} style={styles.upcomingRide}>
             <View style={styles.upcomingRideIcon}>
               <Ionicons
@@ -1091,31 +1155,59 @@ export default function DriverScreen() {
                 {request.pickup_address} → {request.destination_address}
               </Text>
               <Text style={styles.historyMeta}>
-                {request.rider_name || 'Sawaari rider'} · {request.vehicle} · {request.distance_m < 1000
-                  ? `${Math.round(request.distance_m)} m away`
-                  : `${(request.distance_m / 1000).toFixed(1)} km away`}
+                {request.rider_name || 'Sawaari rider'} · {request.vehicle} · {formatDistance(request.distance_m)}
               </Text>
+              <Text style={styles.requestAvailability}>{requestAvailability(request)}</Text>
               {request.my_offer_status === 'pending' ? (
                 <Text style={styles.offerStatus}>Your counter-offer is waiting for the rider.</Text>
+              ) : null}
+              {canRespondToRequest(request) ? (
+                <View style={styles.requestActions}>
+                  {request.my_offer_status === 'pending' ? null : (
+                    <Pressable
+                      disabled={sendingOfferId === request.request_id}
+                      onPress={() => void respondToRideRequest(request, 'accept')}
+                      style={styles.acceptButton}
+                    >
+                      <Text style={styles.acceptText}>Accept {formatPkr(request.offered_fare)}</Text>
+                    </Pressable>
+                  )}
+                  <View style={styles.offerInputRow}>
+                    <TextInput
+                      accessibilityLabel={`Offer fare for ${request.pickup_address}`}
+                      keyboardType="number-pad"
+                      value={offerAmounts[request.request_id] ?? ''}
+                      onChangeText={(value) => setOfferAmounts((current) => ({
+                        ...current,
+                        [request.request_id]: value.replace(/[^0-9]/g, ''),
+                      }))}
+                      placeholder="Your fare"
+                      style={styles.offerInput}
+                    />
+                    <Pressable
+                      disabled={sendingOfferId === request.request_id}
+                      onPress={() => void sendFareOffer(request)}
+                      style={styles.offerButton}
+                    >
+                      <Text style={styles.offerButtonText}>Offer</Text>
+                    </Pressable>
+                  </View>
+                </View>
               ) : null}
             </View>
             <Text style={styles.historyFare}>{formatPkr(request.offered_fare)}</Text>
           </View>
         )) : (
           <View style={styles.upcomingEmpty}>
-            <Ionicons
-              name={isOnline ? 'search-outline' : 'time-outline'}
-              size={20}
-              color={COLORS.green}
-            />
-            <Text style={styles.upcomingEmptyText}>
-              {isOnline
-                ? 'No nearby ride requests right now. New requests will appear here.'
-                : 'Your upcoming ride requests will appear here when you are online.'}
-            </Text>
+            <Ionicons name="search-outline" size={20} color={COLORS.green} />
+            <Text style={styles.upcomingEmptyText}>No open ride requests right now.</Text>
           </View>
         )}
       </View>
+      </>
+      ) : null}
+      {driverPage === 'history' ? (
+      <>
       {dashboard ? (
         <View style={styles.historySection}>
           <View style={styles.historyHeading}>
@@ -1169,11 +1261,19 @@ export default function DriverScreen() {
           ))}
         </View>
       ) : null}
+      {!dashboardLoading && todayRides.length === 0 && recentHistoryRides.length === 0 ? (
+        <View style={styles.upcomingEmpty}>
+          <Ionicons name="time-outline" size={20} color={COLORS.green} />
+          <Text style={styles.upcomingEmptyText}>Completed rides will appear here.</Text>
+        </View>
+      ) : null}
+      </>
+      ) : null}
       <Text style={styles.disclaimer}>
         Cash tracking is an in-app record, not a money transfer. Electronic payments, payouts, navigation, live trip tracking, and emergency/SOS response are not connected. Contact Sawaari support for account and ride assistance.
       </Text>
     </ScrollView>
-    {isOnline && !activeRide && topRequest ? (
+    {driverPage === 'dashboard' && isOnline && !activeRide && topRequest ? (
       <View pointerEvents="box-none" style={styles.requestPopupLayer}>
         <View style={styles.requestPopupScrim} />
         <View accessibilityLiveRegion="polite" style={styles.requestPopup}>
@@ -1190,9 +1290,9 @@ export default function DriverScreen() {
               <Text numberOfLines={1} style={styles.requestPopupRider}>
                 {topRequest.rider_name || 'Sawaari rider'}
               </Text>
-              <Text style={styles.requestPopupVehicle}>{topRequest.vehicle} · Pickup {topRequest.distance_m < 1000
-                ? `${Math.round(topRequest.distance_m)} m away`
-                : `${(topRequest.distance_m / 1000).toFixed(1)} km away`}</Text>
+              <Text style={styles.requestPopupVehicle}>
+                {topRequest.vehicle} · Pickup {formatDistance(topRequest.distance_m)}
+              </Text>
             </View>
             <View style={styles.newRequestBadge}>
               <View style={styles.newRequestDot} />
@@ -1416,6 +1516,11 @@ const styles = StyleSheet.create({
   driverIntroEyebrow: { color: '#A8D9CC', fontSize: 9, fontWeight: '800', letterSpacing: 1.5 },
   driverIntroTitle: { marginTop: 5, color: COLORS.white, fontSize: 23, fontWeight: '800', letterSpacing: -0.6 },
   driverIntroSubtitle: { color: '#D0DFE2', fontSize: 11, lineHeight: 17 },
+  driverTabs: { flexDirection: 'row', gap: 5, padding: 5, borderRadius: 14, backgroundColor: '#E8EFED' },
+  driverTab: { flex: 1, minHeight: 42, paddingHorizontal: 5, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  driverTabSelected: { backgroundColor: COLORS.green },
+  driverTabText: { color: COLORS.muted, fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  driverTabTextSelected: { color: COLORS.white, fontWeight: '800' },
   driverLiveState: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.16)' },
   driverLiveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#E79A54' },
   driverLiveDotOn: { backgroundColor: '#52D5A9' },
@@ -1595,6 +1700,12 @@ const styles = StyleSheet.create({
   historyPayment: { marginTop: 4, color: COLORS.green, fontSize: 9, fontWeight: '700' },
   historyFare: { color: COLORS.green, fontSize: 12, fontWeight: '800' },
   offerStatus: { color: COLORS.green, fontSize: 10, lineHeight: 15, fontWeight: '700' },
+  requestAvailability: { marginTop: 4, color: COLORS.muted, fontSize: 9, lineHeight: 14 },
+  requestActions: { gap: 6, marginTop: 8 },
+  offerInputRow: { flexDirection: 'row', gap: 6 },
+  offerInput: { flex: 1, minHeight: 38, paddingHorizontal: 9, borderRadius: 9, borderWidth: 1, borderColor: COLORS.line, color: COLORS.ink, fontSize: 11 },
+  offerButton: { minWidth: 65, minHeight: 38, paddingHorizontal: 10, borderRadius: 9, backgroundColor: COLORS.green, alignItems: 'center', justifyContent: 'center' },
+  offerButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '800' },
   offerRejected: { color: COLORS.orange, fontSize: 10, lineHeight: 15, fontWeight: '700' },
   driverOfferInputWrap: { minHeight: 44, paddingHorizontal: 11, borderRadius: 11, borderWidth: 1, borderColor: COLORS.line, flexDirection: 'row', alignItems: 'center', gap: 8 },
   driverOfferCurrency: { color: COLORS.muted, fontSize: 11, fontWeight: '800' },

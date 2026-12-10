@@ -2674,6 +2674,20 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
           setStorageError('');
         }}
       />
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.navigate('/drive')}
+        style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+      >
+        <View style={styles.menuIcon}>
+          <Ionicons name="car-sport-outline" size={19} color={COLORS.green} />
+        </View>
+        <View style={styles.menuCopy}>
+          <Text style={styles.menuTitle}>Driver mode</Text>
+          <Text style={styles.menuSubtitle}>Open your driver dashboard or apply to drive</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
+      </Pressable>
       <View style={styles.profileLegalLinks}>
         <Link href="/privacy" style={styles.profileLegalLink}>Privacy Policy</Link>
         <Text style={styles.profileLegalSeparator}>·</Text>

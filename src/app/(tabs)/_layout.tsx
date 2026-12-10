@@ -58,6 +58,7 @@ export default function TabLayout() {
         name="drive"
         options={{
           title: 'Driver mode',
+          href: null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="car-sport-outline" size={size} color={String(color)} />
           ),
