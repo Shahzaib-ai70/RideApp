@@ -35,11 +35,6 @@ type NearbyRequest = {
   has_other_pending_offer: boolean;
 };
 type DriverPage = 'dashboard' | 'history' | 'upcoming';
-type RespondToRideRequest = (
-  request: NearbyRequest,
-  action: 'accept' | 'reject',
-  automatic?: boolean,
-) => Promise<void>;
 type ActiveRide = NearbyRequest & {
   pickupPoint: MapPoint | null;
 };
@@ -73,7 +68,6 @@ type DriverDashboard = {
 };
 
 const VEHICLES: Vehicle[] = ['Bike', 'Rickshaw', 'Car', 'Premium'];
-const REQUEST_POPUP_DURATION_SECONDS = 15;
 const COLORS = {
   ink: '#12273A',
   muted: '#63798A',
@@ -218,11 +212,6 @@ export default function DriverScreen() {
     message: string;
   } | null>(null);
   const [requestError, setRequestError] = useState('');
-  const [requestCountdown, setRequestCountdown] = useState({
-    key: '',
-    seconds: REQUEST_POPUP_DURATION_SECONDS,
-  });
-  const [requestTimerGeneration, setRequestTimerGeneration] = useState(0);
   const [application, setApplication] = useState<DriverApplicationSummary | null>(null);
   const [applicationLoading, setApplicationLoading] = useState(true);
   const [applicationError, setApplicationError] = useState('');
@@ -241,8 +230,6 @@ export default function DriverScreen() {
   const mounted = useRef(true);
   const applicationLoadVersion = useRef(0);
   const availabilityRestoreUser = useRef<string | null>(null);
-  const timedRequestRef = useRef<NearbyRequest | null>(null);
-  const respondToRideRequestRef = useRef<RespondToRideRequest | null>(null);
   const showMessage = useCallback((title: string, message: string) => {
     notify({ title, message });
   }, [notify]);
@@ -710,9 +697,6 @@ export default function DriverScreen() {
     } catch (error: unknown) {
       showMessage('Could not send fare offer', error instanceof Error ? error.message : 'Please try again.');
     } finally {
-      if (timedRequestRef.current?.request_id === request.request_id) {
-        setRequestTimerGeneration((generation) => generation + 1);
-      }
       setSendingOfferId(null);
     }
   };
@@ -720,7 +704,6 @@ export default function DriverScreen() {
   const respondToRideRequest = useCallback(async (
     request: NearbyRequest,
     action: 'accept' | 'reject',
-    automatic = false,
   ) => {
     setSendingOfferId(request.request_id);
     try {
@@ -746,70 +729,18 @@ export default function DriverScreen() {
         delete next[request.request_id];
         return next;
       });
-      if (!automatic) {
-        showMessage('Ride request rejected', 'This request was removed from your list. The rider can still match with other drivers.');
-      }
+      showMessage('Ride request rejected', 'This request was removed from your list. Other drivers can still respond.');
     } catch (error: unknown) {
       showMessage(
         action === 'accept'
           ? 'Could not accept this fare'
-          : automatic
-            ? 'Could not remove the expired request'
-            : 'Could not reject this request',
+          : 'Could not reject this request',
         error instanceof Error ? error.message : 'Please try again.',
       );
     } finally {
-      if (timedRequestRef.current?.request_id === request.request_id) {
-        setRequestTimerGeneration((generation) => generation + 1);
-      }
       setSendingOfferId(null);
     }
   }, [showMessage]);
-
-  const timedRequest = driverPage === 'dashboard'
-    && isOnline
-    && !activeRide
-    && application?.status === 'approved'
-    && requestsForUser === session?.user.id
-    ? requests[0] ?? null
-    : null;
-  const requestTimerKey = timedRequest
-    ? `${timedRequest.request_id}:${requestTimerGeneration}`
-    : '';
-  const timedRequestBusy = sendingOfferId === timedRequest?.request_id;
-
-  useEffect(() => {
-    timedRequestRef.current = timedRequest;
-    respondToRideRequestRef.current = respondToRideRequest;
-  }, [respondToRideRequest, timedRequest]);
-
-  useEffect(() => {
-    const requestId = timedRequest?.request_id;
-    if (!requestId || timedRequestBusy) return undefined;
-
-    const countdown = setInterval(() => {
-      setRequestCountdown((current) => ({
-        key: requestTimerKey,
-        seconds: Math.max(
-          0,
-          (current.key === requestTimerKey
-            ? current.seconds
-            : REQUEST_POPUP_DURATION_SECONDS) - 1,
-        ),
-      }));
-    }, 1000);
-    const timeout = setTimeout(() => {
-      const request = timedRequestRef.current;
-      if (request?.request_id === requestId) {
-        void respondToRideRequestRef.current?.(request, 'reject', true);
-      }
-    }, REQUEST_POPUP_DURATION_SECONDS * 1000);
-
-    return () => {
-      clearInterval(countdown);
-      clearTimeout(timeout);
-    };
-  }, [requestTimerGeneration, requestTimerKey, timedRequestBusy, timedRequest?.request_id]);
 
   const completeRide = async () => {
     if (!activeRide) return;
@@ -927,12 +858,6 @@ export default function DriverScreen() {
     return 'Available to respond';
   };
   const visibleRequests = currentRequests;
-  const topRequest = visibleRequests[0] ?? null;
-  const requestSecondsLeft = sendingOfferId === topRequest?.request_id
-    ? REQUEST_POPUP_DURATION_SECONDS
-    : requestCountdown.key === requestTimerKey
-      ? requestCountdown.seconds
-      : REQUEST_POPUP_DURATION_SECONDS;
   const todayRides = (dashboard?.recent_rides ?? []).filter((ride) => (
     completedToday(ride.completed_at)
   ));
@@ -1312,151 +1237,163 @@ export default function DriverScreen() {
       </>
       ) : null}
     </ScrollView>
-    {driverPage === 'dashboard' && isOnline && !activeRide && topRequest ? (
+    {driverPage === 'dashboard' && isOnline && !activeRide && visibleRequests.length > 0 ? (
       <View pointerEvents="box-none" style={styles.requestPopupLayer}>
         <View style={styles.requestPopupScrim} />
         <View accessibilityLiveRegion="polite" style={styles.requestPopup}>
-          <View style={styles.requestPopupHeading}>
-            <View style={styles.requestPopupIcon}>
-              <Ionicons
-                name={topRequest.vehicle === 'Bike' ? 'bicycle' : 'car-sport'}
-                size={20}
-                color={COLORS.ink}
-              />
-            </View>
+          <View style={styles.requestPopupListHeading}>
             <View style={styles.requestPopupTitleCopy}>
-              <Text style={styles.requestPopupEyebrow}>RIDE REQUEST</Text>
-              <Text numberOfLines={1} style={styles.requestPopupRider}>
-                {topRequest.rider_name || 'Sawaari rider'}
-              </Text>
-              <Text style={styles.requestPopupVehicle}>
-                {topRequest.vehicle} · Pickup {formatDistance(topRequest.distance_m)}
-              </Text>
+              <Text style={styles.requestPopupEyebrow}>OPEN RIDE REQUESTS</Text>
+              <Text style={styles.requestPopupListSubtitle}>Choose any request to respond</Text>
             </View>
-            <View style={styles.newRequestBadge}>
-              <View style={styles.newRequestDot} />
-              <Text style={styles.newRequestText}>NEW</Text>
+            <View style={styles.requestCountBadge}>
+              <Text style={styles.requestCountText}>{visibleRequests.length} OPEN</Text>
             </View>
           </View>
-          <View style={styles.requestPopupFareRow}>
-            <View>
-              <Text style={styles.requestMetaLabel}>RIDER&apos;S FARE</Text>
-              <Text style={styles.requestPopupFare}>{formatPkr(topRequest.offered_fare)}</Text>
-            </View>
-            <View style={styles.requestPopupTimeBadge}>
-              <Ionicons name="time-outline" size={13} color={COLORS.muted} />
-              <Text style={styles.requestPopupTime}>
-                {new Date(topRequest.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.requestPopupRouteBlock}>
-            <View style={styles.requestPopupRouteRail}>
-              <View style={styles.requestPopupRouteStart} />
-              <View style={styles.requestPopupRouteDash} />
-              <View style={styles.requestPopupRouteEnd} />
-            </View>
-            <View style={styles.requestPopupRouteCopy}>
-              <View>
-                <Text style={styles.requestPopupRouteLabel}>PICKUP</Text>
-                <Text numberOfLines={1} style={styles.requestPopupRoute}>{topRequest.pickup_address}</Text>
-              </View>
-              <View style={styles.requestPopupRouteDivider} />
-              <View>
-                <Text style={styles.requestPopupRouteLabel}>DESTINATION</Text>
-                <Text numberOfLines={1} style={styles.requestPopupRoute}>{topRequest.destination_address}</Text>
-              </View>
-            </View>
-          </View>
-          <Text style={styles.requestAvailability}>{requestAvailability(topRequest)}</Text>
-          {topRequest.my_offer_status === 'pending' ? (
-            <Text style={styles.offerStatus}>Your counter-offer is waiting for the rider. You can change it below.</Text>
-          ) : topRequest.my_offer_status === 'rejected' ? (
-            <Text style={styles.offerRejected}>Rider declined your last offer. Change the price and resend it.</Text>
-          ) : null}
-          <Text style={styles.requestPopupCounterLabel}>YOUR COUNTER-OFFER <Text style={styles.optionalLabel}>· OPTIONAL</Text></Text>
-          <View style={styles.driverOfferInputWrap}>
-            <Text style={styles.driverOfferCurrency}>PKR</Text>
-            <TextInput
-              accessibilityLabel={`Your fare offer for ${topRequest.rider_name || 'ride request'}`}
-              value={offerAmounts[topRequest.request_id]
-                ?? String(topRequest.my_offer_fare ?? topRequest.offered_fare)}
-              editable={canRespondToRequest(topRequest)}
-              onChangeText={(text) => setOfferAmounts((current) => ({
-                ...current,
-                [topRequest.request_id]: text.replace(/[^\d]/g, ''),
-              }))}
-              keyboardType="number-pad"
-              maxLength={7}
-              placeholder="Enter your fare"
-              style={styles.driverOfferInput}
-            />
-            <Pressable
-              accessibilityRole="button"
-              disabled={!canRespondToRequest(topRequest) || sendingOfferId === topRequest.request_id}
-              onPress={() => void sendFareOffer(topRequest)}
-              style={[
-                styles.counterOfferButton,
-                (!canRespondToRequest(topRequest) || sendingOfferId === topRequest.request_id)
-                  && styles.disabledRequestAction,
-              ]}
-            >
-              {sendingOfferId === topRequest.request_id
-                ? <ActivityIndicator size="small" color={COLORS.green} />
-                : <Text style={styles.counterOfferText}>
-                  {topRequest.my_offer_status === 'pending' ? 'Update' : 'Send offer'}
-                </Text>}
-            </Pressable>
-          </View>
-          <View style={styles.requestPopupActions}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={sendingOfferId === topRequest.request_id}
-              onPress={() => void respondToRideRequest(topRequest, 'reject')}
-              style={({ pressed }) => [
-                styles.rejectRequestButton,
-                (pressed || sendingOfferId === topRequest.request_id) && styles.disabledRequestAction,
-              ]}
-            >
-              <Ionicons name="close-circle-outline" size={17} color={COLORS.red} />
-              <Text style={styles.rejectRequestText}>Reject</Text>
-            </Pressable>
-            {topRequest.my_offer_status === 'pending' ? (
-              <View style={[styles.acceptRequestButton, styles.waitingRequestButton]}>
-                <Text style={styles.waitingRequestText}>Waiting for rider</Text>
-              </View>
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                disabled={!canRespondToRequest(topRequest) || sendingOfferId === topRequest.request_id}
-                onPress={() => void respondToRideRequest(topRequest, 'accept')}
-                style={({ pressed }) => [
-                  styles.acceptRequestButton,
-                  (pressed || !canRespondToRequest(topRequest)
-                    || sendingOfferId === topRequest.request_id) && styles.disabledRequestAction,
-                ]}
-              >
-                {sendingOfferId === topRequest.request_id
-                  ? <ActivityIndicator size="small" color={COLORS.white} />
-                  : (
-                    <>
-                      <Ionicons name="checkmark-circle-outline" size={17} color={COLORS.white} />
-                      <Text style={styles.acceptRequestText}>Accept fare</Text>
-                    </>
+          <ScrollView
+            style={styles.requestPopupList}
+            contentContainerStyle={styles.requestPopupListContent}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+          >
+            {visibleRequests.map((request) => (
+              <View key={request.request_id} style={styles.requestPopupRequest}>
+                <View style={styles.requestPopupHeading}>
+                  <View style={styles.requestPopupIcon}>
+                    <Ionicons
+                      name={request.vehicle === 'Bike' ? 'bicycle' : 'car-sport'}
+                      size={20}
+                      color={COLORS.ink}
+                    />
+                  </View>
+                  <View style={styles.requestPopupTitleCopy}>
+                    <Text style={styles.requestPopupEyebrow}>RIDE REQUEST</Text>
+                    <Text numberOfLines={1} style={styles.requestPopupRider}>
+                      {request.rider_name || 'Sawaari rider'}
+                    </Text>
+                    <Text style={styles.requestPopupVehicle}>
+                      {request.vehicle} · Pickup {formatDistance(request.distance_m)}
+                    </Text>
+                  </View>
+                  <View style={styles.newRequestBadge}>
+                    <View style={styles.newRequestDot} />
+                    <Text style={styles.newRequestText}>OPEN</Text>
+                  </View>
+                </View>
+                <View style={styles.requestPopupFareRow}>
+                  <View>
+                    <Text style={styles.requestMetaLabel}>RIDER&apos;S FARE</Text>
+                    <Text style={styles.requestPopupFare}>{formatPkr(request.offered_fare)}</Text>
+                  </View>
+                  <View style={styles.requestPopupTimeBadge}>
+                    <Ionicons name="time-outline" size={13} color={COLORS.muted} />
+                    <Text style={styles.requestPopupTime}>
+                      {new Date(request.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.requestPopupRouteBlock}>
+                  <View style={styles.requestPopupRouteRail}>
+                    <View style={styles.requestPopupRouteStart} />
+                    <View style={styles.requestPopupRouteDash} />
+                    <View style={styles.requestPopupRouteEnd} />
+                  </View>
+                  <View style={styles.requestPopupRouteCopy}>
+                    <View>
+                      <Text style={styles.requestPopupRouteLabel}>PICKUP</Text>
+                      <Text numberOfLines={1} style={styles.requestPopupRoute}>{request.pickup_address}</Text>
+                    </View>
+                    <View style={styles.requestPopupRouteDivider} />
+                    <View>
+                      <Text style={styles.requestPopupRouteLabel}>DESTINATION</Text>
+                      <Text numberOfLines={1} style={styles.requestPopupRoute}>{request.destination_address}</Text>
+                    </View>
+                  </View>
+                </View>
+                <Text style={styles.requestAvailability}>{requestAvailability(request)}</Text>
+                {request.my_offer_status === 'pending' ? (
+                  <Text style={styles.offerStatus}>Your counter-offer is waiting for the rider. You can change it below.</Text>
+                ) : request.my_offer_status === 'rejected' ? (
+                  <Text style={styles.offerRejected}>Rider declined your last offer. Change the price and resend it.</Text>
+                ) : null}
+                <Text style={styles.requestPopupCounterLabel}>
+                  YOUR COUNTER-OFFER <Text style={styles.optionalLabel}>· OPTIONAL</Text>
+                </Text>
+                <View style={styles.driverOfferInputWrap}>
+                  <Text style={styles.driverOfferCurrency}>PKR</Text>
+                  <TextInput
+                    accessibilityLabel={`Your fare offer for ${request.rider_name || 'ride request'}`}
+                    value={offerAmounts[request.request_id]
+                      ?? String(request.my_offer_fare ?? request.offered_fare)}
+                    editable={canRespondToRequest(request)}
+                    onChangeText={(text) => setOfferAmounts((current) => ({
+                      ...current,
+                      [request.request_id]: text.replace(/[^\d]/g, ''),
+                    }))}
+                    keyboardType="number-pad"
+                    maxLength={7}
+                    placeholder="Enter your fare"
+                    style={styles.driverOfferInput}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!canRespondToRequest(request) || sendingOfferId === request.request_id}
+                    onPress={() => void sendFareOffer(request)}
+                    style={[
+                      styles.counterOfferButton,
+                      (!canRespondToRequest(request) || sendingOfferId === request.request_id)
+                        && styles.disabledRequestAction,
+                    ]}
+                  >
+                    {sendingOfferId === request.request_id
+                      ? <ActivityIndicator size="small" color={COLORS.green} />
+                      : <Text style={styles.counterOfferText}>
+                        {request.my_offer_status === 'pending' ? 'Update' : 'Send offer'}
+                      </Text>}
+                  </Pressable>
+                </View>
+                <View style={styles.requestPopupActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={sendingOfferId === request.request_id}
+                    onPress={() => void respondToRideRequest(request, 'reject')}
+                    style={({ pressed }) => [
+                      styles.rejectRequestButton,
+                      (pressed || sendingOfferId === request.request_id) && styles.disabledRequestAction,
+                    ]}
+                  >
+                    <Ionicons name="close-circle-outline" size={17} color={COLORS.red} />
+                    <Text style={styles.rejectRequestText}>Reject</Text>
+                  </Pressable>
+                  {request.my_offer_status === 'pending' ? (
+                    <View style={[styles.acceptRequestButton, styles.waitingRequestButton]}>
+                      <Text style={styles.waitingRequestText}>Waiting for rider</Text>
+                    </View>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={!canRespondToRequest(request) || sendingOfferId === request.request_id}
+                      onPress={() => void respondToRideRequest(request, 'accept')}
+                      style={({ pressed }) => [
+                        styles.acceptRequestButton,
+                        (pressed || !canRespondToRequest(request)
+                          || sendingOfferId === request.request_id) && styles.disabledRequestAction,
+                      ]}
+                    >
+                      {sendingOfferId === request.request_id
+                        ? <ActivityIndicator size="small" color={COLORS.white} />
+                        : (
+                          <>
+                            <Ionicons name="checkmark-circle-outline" size={17} color={COLORS.white} />
+                            <Text style={styles.acceptRequestText}>Accept fare</Text>
+                          </>
+                        )}
+                    </Pressable>
                   )}
-              </Pressable>
-            )}
-          </View>
-          {visibleRequests.length > 1 ? (
-            <Text style={styles.requestQueueNote}>
-              +{visibleRequests.length - 1} more open {visibleRequests.length === 2 ? 'request' : 'requests'} after this one
-            </Text>
-          ) : null}
-          <Text style={styles.requestQueueNote}>
-            {requestSecondsLeft > 0
-              ? `Hiding from Upcoming rides in ${requestSecondsLeft} seconds`
-              : 'Removing request…'}
-          </Text>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
         </View>
       </View>
     ) : null}
@@ -1495,6 +1432,8 @@ const styles = StyleSheet.create({
   requestPopup: {
     width: '100%',
     maxWidth: 520,
+    maxHeight: '94%',
+    flexShrink: 1,
     marginTop: 10,
     padding: 15,
     borderRadius: 20,
@@ -1506,6 +1445,28 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.24,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 8 },
+  },
+  requestPopupListHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
+  },
+  requestPopupListSubtitle: { marginTop: 3, color: COLORS.muted, fontSize: 10 },
+  requestCountBadge: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20, backgroundColor: '#E8F4EE' },
+  requestCountText: { color: COLORS.green, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
+  requestPopupList: { maxHeight: '100%', flexShrink: 1 },
+  requestPopupListContent: { gap: 10, paddingBottom: 2 },
+  requestPopupRequest: {
+    padding: 11,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: '#FBFDFC',
+    gap: 9,
   },
   requestPopupHeading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: COLORS.line },
   requestPopupIcon: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.lime },
@@ -1548,7 +1509,6 @@ const styles = StyleSheet.create({
   waitingRequestButton: { backgroundColor: '#E8EFED' },
   waitingRequestText: { color: COLORS.muted, fontSize: 10, fontWeight: '800' },
   disabledRequestAction: { opacity: 0.65 },
-  requestQueueNote: { color: COLORS.muted, fontSize: 9, textAlign: 'center' },
   counterOfferButton: { minWidth: 78, minHeight: 38, paddingHorizontal: 10, borderRadius: 9, backgroundColor: COLORS.lime, alignItems: 'center', justifyContent: 'center' },
   counterOfferText: { color: COLORS.green, fontSize: 10, fontWeight: '900' },
   eyebrow: { marginTop: 6, color: COLORS.green, fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
