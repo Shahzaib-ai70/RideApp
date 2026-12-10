@@ -212,6 +212,7 @@ export default function DriverScreen() {
     message: string;
   } | null>(null);
   const [requestError, setRequestError] = useState('');
+  const [requestPopupOpen, setRequestPopupOpen] = useState(true);
   const [application, setApplication] = useState<DriverApplicationSummary | null>(null);
   const [applicationLoading, setApplicationLoading] = useState(true);
   const [applicationError, setApplicationError] = useState('');
@@ -230,6 +231,8 @@ export default function DriverScreen() {
   const mounted = useRef(true);
   const applicationLoadVersion = useRef(0);
   const availabilityRestoreUser = useRef<string | null>(null);
+  const requestPopupUserId = useRef<string | null>(null);
+  const knownRequestIds = useRef(new Set<string>());
   const showMessage = useCallback((title: string, message: string) => {
     notify({ title, message });
   }, [notify]);
@@ -312,7 +315,11 @@ export default function DriverScreen() {
   }, [refreshDashboard]);
 
   useEffect(() => {
-    if (!session || application?.status !== 'approved') return undefined;
+    if (!session || application?.status !== 'approved') {
+      requestPopupUserId.current = null;
+      knownRequestIds.current.clear();
+      return undefined;
+    }
     let active = true;
     const userId = session.user.id;
     const fetchRequests = async () => {
@@ -322,6 +329,15 @@ export default function DriverScreen() {
         if (!Array.isArray(data) || !data.every(isNearbyRequest)) {
           throw new Error('The server returned an invalid open request list.');
         }
+        if (requestPopupUserId.current !== userId) {
+          requestPopupUserId.current = userId;
+          knownRequestIds.current.clear();
+          setRequestPopupOpen(true);
+        }
+        if (data.some((request) => !knownRequestIds.current.has(request.request_id))) {
+          setRequestPopupOpen(true);
+        }
+        knownRequestIds.current = new Set(data.map((request) => request.request_id));
         setRequests(data);
         setRequestsForUser(userId);
         setRequestError('');
@@ -1237,17 +1253,28 @@ export default function DriverScreen() {
       </>
       ) : null}
     </ScrollView>
-    {driverPage === 'dashboard' && isOnline && !activeRide && visibleRequests.length > 0 ? (
+    {requestPopupOpen && driverPage === 'dashboard' && isOnline && !activeRide && visibleRequests.length > 0 ? (
       <View pointerEvents="box-none" style={styles.requestPopupLayer}>
         <View style={styles.requestPopupScrim} />
         <View accessibilityLiveRegion="polite" style={styles.requestPopup}>
           <View style={styles.requestPopupListHeading}>
             <View style={styles.requestPopupTitleCopy}>
               <Text style={styles.requestPopupEyebrow}>OPEN RIDE REQUESTS</Text>
-              <Text style={styles.requestPopupListSubtitle}>Choose any request to respond</Text>
+              <Text style={styles.requestPopupListSubtitle}>Choose a ride to respond to</Text>
             </View>
-            <View style={styles.requestCountBadge}>
-              <Text style={styles.requestCountText}>{visibleRequests.length} OPEN</Text>
+            <View style={styles.requestPopupHeaderActions}>
+              <View style={styles.requestCountBadge}>
+                <Text style={styles.requestCountText}>{visibleRequests.length} OPEN</Text>
+              </View>
+              <Pressable
+                accessibilityLabel="Close ride requests"
+                accessibilityRole="button"
+                onPress={() => setRequestPopupOpen(false)}
+                style={styles.requestPopupCloseButton}
+              >
+                <Ionicons name="close" size={15} color={COLORS.muted} />
+                <Text style={styles.requestPopupCloseText}>Cancel</Text>
+              </Pressable>
             </View>
           </View>
           <ScrollView
@@ -1258,7 +1285,7 @@ export default function DriverScreen() {
           >
             {visibleRequests.map((request) => (
               <View key={request.request_id} style={styles.requestPopupRequest}>
-                <View style={styles.requestPopupHeading}>
+                <View style={styles.requestPopupCompactHeading}>
                   <View style={styles.requestPopupIcon}>
                     <Ionicons
                       name={request.vehicle === 'Bike' ? 'bicycle' : 'car-sport'}
@@ -1267,7 +1294,6 @@ export default function DriverScreen() {
                     />
                   </View>
                   <View style={styles.requestPopupTitleCopy}>
-                    <Text style={styles.requestPopupEyebrow}>RIDE REQUEST</Text>
                     <Text numberOfLines={1} style={styles.requestPopupRider}>
                       {request.rider_name || 'Sawaari rider'}
                     </Text>
@@ -1275,51 +1301,30 @@ export default function DriverScreen() {
                       {request.vehicle} · Pickup {formatDistance(request.distance_m)}
                     </Text>
                   </View>
-                  <View style={styles.newRequestBadge}>
-                    <View style={styles.newRequestDot} />
-                    <Text style={styles.newRequestText}>OPEN</Text>
+                  <View style={styles.requestCompactFare}>
+                    <Text style={styles.requestCompactRouteLabel}>FARE</Text>
+                    <Text style={styles.requestCompactFareText}>{formatPkr(request.offered_fare)}</Text>
                   </View>
                 </View>
-                <View style={styles.requestPopupFareRow}>
-                  <View>
-                    <Text style={styles.requestMetaLabel}>RIDER&apos;S FARE</Text>
-                    <Text style={styles.requestPopupFare}>{formatPkr(request.offered_fare)}</Text>
-                  </View>
-                  <View style={styles.requestPopupTimeBadge}>
-                    <Ionicons name="time-outline" size={13} color={COLORS.muted} />
-                    <Text style={styles.requestPopupTime}>
-                      {new Date(request.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-                    </Text>
-                  </View>
+                <View style={styles.requestPopupCompactRoute}>
+                  <Text numberOfLines={1} style={styles.requestPopupCompactRouteText}>
+                    <Text style={styles.requestCompactRouteLabel}>FROM </Text>
+                    {request.pickup_address}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.requestPopupCompactRouteText}>
+                    <Text style={styles.requestCompactRouteLabel}>TO </Text>
+                    {request.destination_address}
+                  </Text>
                 </View>
-                <View style={styles.requestPopupRouteBlock}>
-                  <View style={styles.requestPopupRouteRail}>
-                    <View style={styles.requestPopupRouteStart} />
-                    <View style={styles.requestPopupRouteDash} />
-                    <View style={styles.requestPopupRouteEnd} />
-                  </View>
-                  <View style={styles.requestPopupRouteCopy}>
-                    <View>
-                      <Text style={styles.requestPopupRouteLabel}>PICKUP</Text>
-                      <Text numberOfLines={1} style={styles.requestPopupRoute}>{request.pickup_address}</Text>
-                    </View>
-                    <View style={styles.requestPopupRouteDivider} />
-                    <View>
-                      <Text style={styles.requestPopupRouteLabel}>DESTINATION</Text>
-                      <Text numberOfLines={1} style={styles.requestPopupRoute}>{request.destination_address}</Text>
-                    </View>
-                  </View>
-                </View>
-                <Text style={styles.requestAvailability}>{requestAvailability(request)}</Text>
-                {request.my_offer_status === 'pending' ? (
-                  <Text style={styles.offerStatus}>Your counter-offer is waiting for the rider. You can change it below.</Text>
-                ) : request.my_offer_status === 'rejected' ? (
-                  <Text style={styles.offerRejected}>Rider declined your last offer. Change the price and resend it.</Text>
-                ) : null}
-                <Text style={styles.requestPopupCounterLabel}>
-                  YOUR COUNTER-OFFER <Text style={styles.optionalLabel}>· OPTIONAL</Text>
+                <Text numberOfLines={2} style={styles.requestAvailability}>
+                  {requestAvailability(request)}
                 </Text>
-                <View style={styles.driverOfferInputWrap}>
+                {request.my_offer_status === 'pending' ? (
+                  <Text numberOfLines={1} style={styles.offerStatus}>Your offer is waiting for the rider.</Text>
+                ) : request.my_offer_status === 'rejected' ? (
+                  <Text numberOfLines={1} style={styles.offerRejected}>Rider declined your offer. Change the price to resend.</Text>
+                ) : null}
+                <View style={[styles.driverOfferInputWrap, styles.requestPopupCompactOffer]}>
                   <Text style={styles.driverOfferCurrency}>PKR</Text>
                   <TextInput
                     accessibilityLabel={`Your fare offer for ${request.rider_name || 'ride request'}`}
@@ -1352,13 +1357,14 @@ export default function DriverScreen() {
                       </Text>}
                   </Pressable>
                 </View>
-                <View style={styles.requestPopupActions}>
+                <View style={[styles.requestPopupActions, styles.requestPopupCompactActions]}>
                   <Pressable
                     accessibilityRole="button"
                     disabled={sendingOfferId === request.request_id}
                     onPress={() => void respondToRideRequest(request, 'reject')}
                     style={({ pressed }) => [
                       styles.rejectRequestButton,
+                      styles.requestPopupCompactActionButton,
                       (pressed || sendingOfferId === request.request_id) && styles.disabledRequestAction,
                     ]}
                   >
@@ -1366,7 +1372,11 @@ export default function DriverScreen() {
                     <Text style={styles.rejectRequestText}>Reject</Text>
                   </Pressable>
                   {request.my_offer_status === 'pending' ? (
-                    <View style={[styles.acceptRequestButton, styles.waitingRequestButton]}>
+                    <View style={[
+                      styles.acceptRequestButton,
+                      styles.requestPopupCompactActionButton,
+                      styles.waitingRequestButton,
+                    ]}>
                       <Text style={styles.waitingRequestText}>Waiting for rider</Text>
                     </View>
                   ) : (
@@ -1376,6 +1386,7 @@ export default function DriverScreen() {
                       onPress={() => void respondToRideRequest(request, 'accept')}
                       style={({ pressed }) => [
                         styles.acceptRequestButton,
+                        styles.requestPopupCompactActionButton,
                         (pressed || !canRespondToRequest(request)
                           || sendingOfferId === request.request_id) && styles.disabledRequestAction,
                       ]}
@@ -1432,15 +1443,15 @@ const styles = StyleSheet.create({
   requestPopup: {
     width: '100%',
     maxWidth: 520,
-    maxHeight: '94%',
+    maxHeight: '68%',
     flexShrink: 1,
     marginTop: 10,
-    padding: 15,
-    borderRadius: 20,
+    padding: 11,
+    borderRadius: 17,
     borderWidth: 1,
     borderColor: '#D5E4E0',
     backgroundColor: COLORS.white,
-    gap: 11,
+    gap: 8,
     shadowColor: '#10283A',
     shadowOpacity: 0.24,
     shadowRadius: 18,
@@ -1455,53 +1466,45 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.line,
   },
-  requestPopupListSubtitle: { marginTop: 3, color: COLORS.muted, fontSize: 10 },
-  requestCountBadge: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20, backgroundColor: '#E8F4EE' },
+  requestPopupHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  requestPopupListSubtitle: { marginTop: 2, color: COLORS.muted, fontSize: 9 },
+  requestCountBadge: { paddingHorizontal: 8, paddingVertical: 6, borderRadius: 20, backgroundColor: '#E8F4EE' },
   requestCountText: { color: COLORS.green, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
+  requestPopupCloseButton: {
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    borderRadius: 9,
+    backgroundColor: COLORS.paper,
+  },
+  requestPopupCloseText: { color: COLORS.muted, fontSize: 9, fontWeight: '800' },
   requestPopupList: { maxHeight: '100%', flexShrink: 1 },
-  requestPopupListContent: { gap: 10, paddingBottom: 2 },
+  requestPopupListContent: { gap: 7, paddingBottom: 2 },
   requestPopupRequest: {
-    padding: 11,
-    borderRadius: 15,
+    padding: 9,
+    borderRadius: 13,
     borderWidth: 1,
     borderColor: COLORS.line,
     backgroundColor: '#FBFDFC',
-    gap: 9,
+    gap: 6,
   },
-  requestPopupHeading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  requestPopupIcon: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.lime },
+  requestPopupCompactHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  requestPopupIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.lime },
   requestPopupTitleCopy: { flex: 1, minWidth: 0 },
-  requestPopupEyebrow: { color: COLORS.green, fontSize: 9, fontWeight: '900', letterSpacing: 1 },
-  requestPopupRider: { marginTop: 3, color: COLORS.ink, fontSize: 14, fontWeight: '900' },
-  requestPopupVehicle: { marginTop: 2, color: COLORS.muted, fontSize: 10, fontWeight: '600' },
-  newRequestBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 20, backgroundColor: '#E8F4EE' },
-  newRequestDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.green },
-  newRequestText: { color: COLORS.green, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
-  requestPopupFareRow: {
-    minHeight: 67,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 13,
-    backgroundColor: '#F4F8F6',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  requestPopupFare: { marginTop: 2, color: COLORS.green, fontSize: 23, fontWeight: '900', letterSpacing: -0.5 },
-  requestPopupTimeBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 8, backgroundColor: COLORS.white },
-  requestPopupTime: { color: COLORS.muted, fontSize: 9, fontWeight: '700' },
-  requestPopupRouteBlock: { flexDirection: 'row', gap: 10, paddingHorizontal: 3 },
-  requestPopupRouteRail: { width: 10, alignItems: 'center', paddingVertical: 4 },
-  requestPopupRouteStart: { width: 7, height: 7, borderRadius: 4, borderWidth: 2, borderColor: COLORS.green },
-  requestPopupRouteDash: { width: 1, flex: 1, minHeight: 8, backgroundColor: '#B8C7B7' },
-  requestPopupRouteEnd: { width: 7, height: 7, backgroundColor: COLORS.orange },
-  requestPopupRouteCopy: { flex: 1, gap: 8 },
-  requestPopupRoute: { marginTop: 2, color: COLORS.ink, fontSize: 10, lineHeight: 15, fontWeight: '700' },
-  requestPopupRouteLabel: { color: COLORS.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
-  requestPopupRouteDivider: { height: 1, backgroundColor: COLORS.line },
-  requestPopupCounterLabel: { color: COLORS.ink, fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
-  optionalLabel: { color: COLORS.muted, fontWeight: '600' },
-  requestPopupActions: { flexDirection: 'row', gap: 10, paddingTop: 1 },
+  requestPopupEyebrow: { color: COLORS.green, fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
+  requestPopupRider: { color: COLORS.ink, fontSize: 12, fontWeight: '900' },
+  requestPopupVehicle: { marginTop: 1, color: COLORS.muted, fontSize: 9, fontWeight: '600' },
+  requestCompactFare: { alignItems: 'flex-end' },
+  requestCompactFareText: { color: COLORS.green, fontSize: 14, fontWeight: '900' },
+  requestPopupCompactRoute: { gap: 2 },
+  requestPopupCompactRouteText: { color: COLORS.ink, fontSize: 9, lineHeight: 12 },
+  requestCompactRouteLabel: { color: COLORS.muted, fontSize: 8, fontWeight: '900' },
+  requestPopupCompactOffer: { minHeight: 36, paddingHorizontal: 8, borderRadius: 9 },
+  requestPopupActions: { flexDirection: 'row', gap: 8, paddingTop: 0 },
+  requestPopupCompactActions: { gap: 7 },
+  requestPopupCompactActionButton: { minHeight: 36, borderRadius: 9 },
   acceptRequestButton: { flex: 1.3, minHeight: 46, borderRadius: 12, backgroundColor: COLORS.green, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', elevation: 2 },
   acceptRequestText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
   rejectRequestButton: { flex: 1, minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: '#F0D8D6', backgroundColor: '#FFF8F7', flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
