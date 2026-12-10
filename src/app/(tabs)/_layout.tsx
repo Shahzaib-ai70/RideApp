@@ -2,12 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { APP_FONT_FAMILY } from '../../components/AppText';
+import { useLanguage } from '../../lib/LanguageContext';
 
 const GREEN = '#0B786F';
 const MUTED = '#71858D';
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
 
   return (
     <Tabs
@@ -39,7 +41,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Ride',
+          title: t('Ride'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="navigate-outline" size={size} color={String(color)} />
           ),
@@ -48,7 +50,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="trips"
         options={{
-          title: 'Trips',
+          title: t('Trips'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="time-outline" size={size} color={String(color)} />
           ),
@@ -57,7 +59,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="drive"
         options={{
-          title: 'Driver mode',
+          title: t('Driver mode'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="car-sport-outline" size={size} color={String(color)} />
           ),
@@ -66,7 +68,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          title: t('Profile'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" size={size} color={String(color)} />
           ),

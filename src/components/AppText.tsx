@@ -14,6 +14,8 @@ import type {
   TextStyle,
   ViewStyle,
 } from 'react-native';
+import type { ReactNode } from 'react';
+import { useLanguage } from '../lib/LanguageContext';
 
 export const APP_FONT_FAMILY = Platform.select({ default: 'Manrope' }) ?? 'Manrope';
 
@@ -35,15 +37,55 @@ function pressableStyle(style: PressableProps['style'], state: PressableStateCal
 }
 
 export function Pressable({ style, ...props }: PressableProps) {
-  return <NativePressable {...props} style={(state) => pressableStyle(style, state)} />;
+  const { t } = useLanguage();
+  return (
+    <NativePressable
+      {...props}
+      accessibilityLabel={props.accessibilityLabel ? t(props.accessibilityLabel) : undefined}
+      accessibilityHint={props.accessibilityHint ? t(props.accessibilityHint) : undefined}
+      style={(state) => pressableStyle(style, state)}
+    />
+  );
 }
 
 export function Text({ style, ...props }: TextProps) {
-  return <NativeText {...props} style={[style, typographyStyle(style)]} />;
+  const { language, t } = useLanguage();
+  const translatedChildren = translateChildren(props.children, t);
+  const flattenedStyle = StyleSheet.flatten(style);
+  const languageStyle = language === 'ur'
+    ? {
+      writingDirection: 'rtl' as const,
+      textAlign: flattenedStyle?.textAlign ?? 'right' as const,
+    }
+    : undefined;
+  return (
+    <NativeText
+      {...props}
+      accessibilityLabel={props.accessibilityLabel ? t(props.accessibilityLabel) : undefined}
+      accessibilityHint={props.accessibilityHint ? t(props.accessibilityHint) : undefined}
+      style={[style, languageStyle, typographyStyle(style)]}
+    >
+      {translatedChildren}
+    </NativeText>
+  );
 }
 
 export function TextInput({ style, ...props }: TextInputProps) {
-  return <NativeTextInput {...props} style={[style, typographyStyle(style)]} />;
+  const { t } = useLanguage();
+  return (
+    <NativeTextInput
+      {...props}
+      accessibilityLabel={props.accessibilityLabel ? t(props.accessibilityLabel) : undefined}
+      placeholder={props.placeholder ? t(props.placeholder) : props.placeholder}
+      style={[style, typographyStyle(style)]}
+    />
+  );
+}
+
+function translateChildren(children: ReactNode, translate: (text: string) => string): ReactNode {
+  if (typeof children === 'string') return translate(children);
+  if (Array.isArray(children)) return children.map((child) => translateChildren(child, translate));
+  return children;
 }
 
 const styles = StyleSheet.create({

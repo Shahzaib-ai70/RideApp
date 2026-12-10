@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Image,
   Keyboard,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -35,6 +36,8 @@ import AccountPanel from './AccountPanel';
 import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
 import { RIDES_STORAGE_KEY } from '../lib/storageKeys';
+import { useLanguage } from '../lib/LanguageContext';
+import type { AppLanguage } from '../lib/LanguageContext';
 import VehicleArt from './VehicleArt';
 import RideChatModal from './RideChatModal';
 import SupportChatModal from './SupportChatModal';
@@ -199,8 +202,8 @@ function isRide(value: unknown): value is Ride {
     && (!('cloud' in value) || typeof value.cloud === 'boolean');
 }
 
-function formatTime(dateString: string) {
-  return new Date(dateString).toLocaleString(undefined, {
+function formatTime(dateString: string, language: AppLanguage) {
+  return new Date(dateString).toLocaleString(language === 'ur' ? 'ur-PK' : undefined, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -212,6 +215,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const router = useRouter();
   const { notify, confirm } = useInAppNotice();
   const { configured, session } = useAuth();
+  const { language, setLanguage, t } = useLanguage();
   const { width } = useWindowDimensions();
   const wideLayout = Platform.OS === 'web' && width >= 980;
   const [region, setRegion] = useState(DEFAULT_REGION);
@@ -246,6 +250,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [locationPromptVisible, setLocationPromptVisible] = useState(false);
   const [supportChatVisible, setSupportChatVisible] = useState(false);
+  const [languagePickerVisible, setLanguagePickerVisible] = useState(false);
   const [rideChatVisible, setRideChatVisible] = useState(false);
   const [rideChatRequestId, setRideChatRequestId] = useState<string | null>(null);
   const [locationCanAskAgain, setLocationCanAskAgain] = useState(true);
@@ -271,6 +276,17 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const showMessage = useCallback((title: string, message: string) => {
     notify({ title, message });
   }, [notify]);
+  const chooseLanguage = async (nextLanguage: 'en' | 'ur') => {
+    try {
+      await setLanguage(nextLanguage);
+      setLanguagePickerVisible(false);
+    } catch (error) {
+      notify({
+        title: t('Could not save language'),
+        message: error instanceof Error ? error.message : t('Please try again.'),
+      });
+    }
+  };
   const openRideChat = (rideId: string) => {
     setRideChatRequestId(rideId);
     setRideChatVisible(true);
@@ -2426,7 +2442,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
                 </View>
                 <View style={styles.tripSummary}>
                   <Text style={styles.tripVehicleName}>{ride.vehicle} · PKR {ride.offer}</Text>
-                  <Text style={styles.tripTime}>{formatTime(ride.createdAt)}</Text>
+                  <Text style={styles.tripTime}>{formatTime(ride.createdAt, language)}</Text>
                 </View>
                 <View style={[styles.draftBadge, ride.cloud && styles.liveBadge]}>
                   <Text style={[styles.draftText, ride.cloud && styles.liveBadgeText]}>
@@ -2675,28 +2691,25 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         }}
       />
       <View style={styles.profileLegalLinks}>
-        <Link href="/privacy" style={styles.profileLegalLink}>Privacy Policy</Link>
+        <Link href="/privacy"><Text style={styles.profileLegalLink}>Privacy Policy</Text></Link>
         <Text style={styles.profileLegalSeparator}>·</Text>
-        <Link href="/terms" style={styles.profileLegalLink}>Terms & Conditions</Link>
+        <Link href="/terms"><Text style={styles.profileLegalLink}>Terms & Conditions</Text></Link>
         <Text style={styles.profileLegalSeparator}>·</Text>
-        <Link href="/delete-account" style={styles.profileLegalLink}>Delete account</Link>
+        <Link href="/delete-account"><Text style={styles.profileLegalLink}>Delete account</Text></Link>
       </View>
       <View style={styles.profileMenu}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Language settings, English"
-          onPress={() => showMessage(
-            'Language',
-            'English is currently available. Urdu language support is not ready yet.',
-          )}
+          accessibilityLabel={t('Language settings')}
+          onPress={() => setLanguagePickerVisible(true)}
           style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
         >
           <View style={styles.menuIcon}>
             <Ionicons name="language-outline" size={19} color={COLORS.green} />
           </View>
           <View style={styles.menuCopy}>
-            <Text style={styles.menuTitle}>Language</Text>
-            <Text style={styles.menuSubtitle}>English</Text>
+            <Text style={styles.menuTitle}>{t('Language')}</Text>
+            <Text style={styles.menuSubtitle}>{language === 'ur' ? t('Urdu') : t('English')}</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
         </Pressable>
@@ -2773,6 +2786,51 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
           ? rideStatuses[rideChatRequestId]?.driver_name || 'Your driver'
           : 'Your driver'}
       />
+      <Modal
+        visible={languagePickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLanguagePickerVisible(false)}
+      >
+        <View style={styles.languageModalOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Close language selection')}
+            onPress={() => setLanguagePickerVisible(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.languageModalCard}>
+            <Text style={styles.languageModalTitle}>{t('Choose language')}</Text>
+            {([
+              ['en', 'English'],
+              ['ur', 'Urdu'],
+            ] as const).map(([nextLanguage, label]) => (
+              <Pressable
+                key={nextLanguage}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: language === nextLanguage }}
+                onPress={() => void chooseLanguage(nextLanguage)}
+                style={[
+                  styles.languageOption,
+                  language === nextLanguage && styles.languageOptionSelected,
+                ]}
+              >
+                <Text style={styles.languageOptionText}>{t(label)}</Text>
+                {language === nextLanguage
+                  ? <Ionicons name="checkmark-circle" size={21} color={COLORS.green} />
+                  : null}
+              </Pressable>
+            ))}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setLanguagePickerVisible(false)}
+              style={styles.languageCancelButton}
+            >
+              <Text style={styles.languageCancelText}>{t('Cancel')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -3727,6 +3785,14 @@ const styles = StyleSheet.create({
   menuTitle: { color: COLORS.ink, fontSize: 12, fontWeight: '700' },
   menuSubtitle: { marginTop: 3, color: COLORS.muted, fontSize: 9 },
   menuDivider: { height: 0 },
+  languageModalOverlay: { flex: 1, padding: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(10, 28, 38, 0.55)' },
+  languageModalCard: { width: '100%', maxWidth: 420, padding: 20, borderRadius: 22, backgroundColor: COLORS.white, gap: 10 },
+  languageModalTitle: { marginBottom: 4, color: COLORS.ink, fontSize: 17, fontWeight: '800' },
+  languageOption: { minHeight: 52, paddingHorizontal: 13, borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  languageOptionSelected: { borderColor: COLORS.green, backgroundColor: '#EAF7F3' },
+  languageOptionText: { color: COLORS.ink, fontSize: 14, fontWeight: '700' },
+  languageCancelButton: { minHeight: 42, marginTop: 2, alignItems: 'center', justifyContent: 'center' },
+  languageCancelText: { color: COLORS.muted, fontSize: 12, fontWeight: '700' },
   profileFootnote: { marginTop: 13, padding: 13, borderRadius: 16, backgroundColor: '#FFF3E7', flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
   profileFootnoteText: { flex: 1, color: '#775333', fontSize: 10, lineHeight: 15 },
 });

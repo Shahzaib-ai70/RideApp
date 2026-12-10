@@ -127,8 +127,8 @@ export default function DeleteAccountRoute() {
           </>
         ) : null}
         <View style={styles.links}>
-          <Link href="/privacy" style={styles.link}>Privacy Policy</Link>
-          <Link href="/" style={styles.link}>Return to Sawaari</Link>
+          <Link href="/privacy"><Text style={styles.link}>Privacy Policy</Text></Link>
+          <Link href="/"><Text style={styles.link}>Return to Sawaari</Text></Link>
         </View>
       </View>
     </View>

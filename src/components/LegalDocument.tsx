@@ -122,7 +122,7 @@ export default function LegalDocument({ kind }: { kind: LegalDocumentKind }) {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Link href="/profile" style={styles.backLink}>Back to Sawaari</Link>
+      <Link href="/profile"><Text style={styles.backLink}>Back to Sawaari</Text></Link>
       <Text style={styles.brand}>SAWAARI PAKISTAN</Text>
       <Text accessibilityRole="header" style={styles.title}>{document.title}</Text>
       <Text style={styles.subtitle}>Lahore, Pakistan</Text>
@@ -133,12 +133,14 @@ export default function LegalDocument({ kind }: { kind: LegalDocumentKind }) {
             <Text key={paragraph} style={styles.paragraph}>{paragraph}</Text>
           ))}
           {kind === 'privacy' && section.title === 'Your choices and account deletion' ? (
-            <Link href="/delete-account" style={styles.backLink}>Open the account deletion page</Link>
+            <Link href="/delete-account"><Text style={styles.backLink}>Open the account deletion page</Text></Link>
           ) : null}
         </View>
       ))}
-      <Link href={kind === 'terms' ? '/privacy' : '/terms'} style={styles.backLink}>
-        {kind === 'terms' ? 'Read the Privacy Policy' : 'Read the Terms & Conditions'}
+      <Link href={kind === 'terms' ? '/privacy' : '/terms'}>
+        <Text style={styles.backLink}>
+          {kind === 'terms' ? 'Read the Privacy Policy' : 'Read the Terms & Conditions'}
+        </Text>
       </Link>
     </ScrollView>
   );

@@ -8,6 +8,7 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { AuthProvider } from '../lib/AuthContext';
 import { InAppNoticeProvider } from '../components/InAppNoticeProvider';
+import { LanguageProvider } from '../lib/LanguageContext';
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -20,15 +21,17 @@ export default function RootLayout() {
   if (!fontsLoaded && !fontError) return null;
 
   return (
-    <InAppNoticeProvider>
-      <AuthProvider>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="driver" />
-          <Stack.Screen name="admin" />
-          <Stack.Screen name="auth/confirm" />
-        </Stack>
-      </AuthProvider>
-    </InAppNoticeProvider>
+    <LanguageProvider>
+      <InAppNoticeProvider>
+        <AuthProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="driver" />
+            <Stack.Screen name="admin" />
+            <Stack.Screen name="auth/confirm" />
+          </Stack>
+        </AuthProvider>
+      </InAppNoticeProvider>
+    </LanguageProvider>
   );
 }

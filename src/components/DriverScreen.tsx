@@ -15,6 +15,7 @@ import RideChatModal from './RideChatModal';
 import type { DriverApplicationStatus, DriverApplicationSummary } from './DriverVerification';
 import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
+import { useLanguage } from '../lib/LanguageContext';
 import { getGoogleRoutes } from './google-routes.mobile';
 import type { MapPoint, RideRouteOption } from './ride-map.types';
 import {
@@ -195,6 +196,7 @@ function isDriverDashboard(value: unknown): value is DriverDashboard {
 
 export default function DriverScreen() {
   const { configured, loading: authLoading, session } = useAuth();
+  const { language } = useLanguage();
   const { notify, confirm } = useInAppNotice();
   const [displayName, setDisplayName] = useState('');
   const [vehicle, setVehicle] = useState<Vehicle>('Car');
@@ -1255,7 +1257,9 @@ export default function DriverScreen() {
                   {ride.pickup_address} → {ride.destination_address}
                 </Text>
                 <Text style={styles.historyMeta}>
-                  {ride.vehicle} · {new Date(ride.completed_at).toLocaleDateString()}
+                  {ride.vehicle} · {new Date(ride.completed_at).toLocaleDateString(
+                    language === 'ur' ? 'ur-PK' : undefined,
+                  )}
                 </Text>
                 <Text style={styles.historyPayment}>
                   {ride.cash_collected ? 'Cash received' : 'Cash not confirmed'}
