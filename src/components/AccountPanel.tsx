@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -17,6 +17,7 @@ const LINE = '#DCE8E5';
 const WHITE = '#FFFFFF';
 const EMAIL_SEND_RATE_LIMIT_ERROR = 'Please wait before requesting another email.';
 const EMAIL_SEND_RATE_LIMIT_NOTICE = 'Your account is waiting for email confirmation. A confirmation email was requested recently. Wait at least 60 seconds before trying again. If five emails were requested in an hour, wait for that limit to reset. Check your inbox and spam folder.';
+const EMAIL_SEND_COOLDOWN_SECONDS = 60;
 
 function isEmailSendRateLimited(error: unknown) {
   return error instanceof Error && error.message === EMAIL_SEND_RATE_LIMIT_ERROR;
@@ -32,8 +33,30 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState('');
+  const [resendCooldownUntil, setResendCooldownUntil] = useState<number | null>(null);
+  const [resendCooldownSeconds, setResendCooldownSeconds] = useState(0);
   const [deletePassword, setDeletePassword] = useState('');
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldownUntil === null) return;
+    const updateCooldown = () => {
+      const secondsRemaining = Math.max(
+        0,
+        Math.ceil((resendCooldownUntil - Date.now()) / 1000),
+      );
+      setResendCooldownSeconds(secondsRemaining);
+      if (secondsRemaining === 0) setResendCooldownUntil(null);
+    };
+    updateCooldown();
+    const timer = setInterval(updateCooldown, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldownUntil]);
+
+  const startResendCooldown = () => {
+    setResendCooldownUntil(Date.now() + EMAIL_SEND_COOLDOWN_SECONDS * 1000);
+    setResendCooldownSeconds(EMAIL_SEND_COOLDOWN_SECONDS);
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -51,6 +74,7 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
           }),
         });
         setPendingConfirmationEmail(email.trim());
+        startResendCooldown();
         setNotice('We sent a confirmation email. Open its link, then press Confirm account on the Sawaari page.');
       } else {
         const result = await apiRequest<{ token: string }>('/auth/login', {
@@ -62,6 +86,8 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
         await refreshSession();
         setPassword('');
         setPendingConfirmationEmail('');
+        setResendCooldownUntil(null);
+        setResendCooldownSeconds(0);
         setNotice('You are signed in.');
       }
     } catch (submitError: unknown) {
@@ -70,6 +96,7 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
         setPendingConfirmationEmail(email.trim());
       }
       if (isEmailSendRateLimited(submitError)) {
+        startResendCooldown();
         setNotice(EMAIL_SEND_RATE_LIMIT_NOTICE);
       } else {
         setError(submitError instanceof Error ? submitError.message : 'Could not sign in.');
@@ -90,8 +117,10 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
         auth: false,
         body: JSON.stringify({ email: pendingConfirmationEmail }),
       });
+      startResendCooldown();
       setNotice('A new confirmation email was requested. Check your inbox and spam folder.');
     } catch (resendError: unknown) {
+      startResendCooldown();
       if (isEmailSendRateLimited(resendError)) {
         setNotice(EMAIL_SEND_RATE_LIMIT_NOTICE);
       } else {
@@ -278,6 +307,8 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
           setError('');
           setNotice('');
           setPendingConfirmationEmail('');
+          setResendCooldownUntil(null);
+          setResendCooldownSeconds(0);
         }}
         style={styles.linkButton}
       >
@@ -288,11 +319,16 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
       {pendingConfirmationEmail ? (
         <Pressable
           accessibilityRole="button"
-          disabled={busy}
+          disabled={busy || resendCooldownSeconds > 0}
           onPress={() => void resendConfirmation()}
-          style={styles.linkButton}
+          style={[styles.linkButton, resendCooldownSeconds > 0 && styles.disabledLinkButton]}
         >
-          <Text style={styles.linkText}>Resend confirmation email</Text>
+          <Text style={styles.linkText}>
+            Resend confirmation email
+            {resendCooldownSeconds > 0 ? (
+              <Text> ({resendCooldownSeconds}s)</Text>
+            ) : null}
+          </Text>
         </Pressable>
       ) : null}
     </View>
@@ -325,6 +361,7 @@ const styles = StyleSheet.create({
   },
   buttonText: { color: GREEN, fontWeight: '800', fontSize: 13 },
   linkButton: { alignSelf: 'center', padding: 6 },
+  disabledLinkButton: { opacity: 0.55 },
   linkText: { color: GREEN, fontWeight: '700', fontSize: 12 },
   deletePanel: { padding: 12, borderWidth: 1, borderColor: '#F1C9C6', borderRadius: 12, backgroundColor: '#FFF8F7', gap: 9 },
   deleteTitle: { color: '#A52B2B', fontSize: 14, fontWeight: '800' },
