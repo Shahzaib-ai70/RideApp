@@ -164,12 +164,14 @@ export default function AdminDashboard({
   onOpenReviews,
   onOpenReports,
   onOpenSupport,
+  onOpenPaymentMethods,
   onOpenUsers,
 }: {
   onClose: () => void;
   onOpenReviews: () => void;
   onOpenReports: () => void;
   onOpenSupport: () => void;
+  onOpenPaymentMethods: () => void;
   onOpenUsers: (search?: string) => void;
 }) {
   const [summary, setSummary] = useState<Summary>(EMPTY_SUMMARY);
@@ -511,6 +513,16 @@ export default function AdminDashboard({
           <View style={styles.reviewCopy}>
             <Text style={styles.reviewButtonText}>Live support inbox</Text>
             <Text style={styles.reviewSubtitle}>Reply to rider and driver messages</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onOpenPaymentMethods} style={styles.supportButton}>
+          <View style={styles.supportIcon}>
+            <Ionicons name="card-outline" size={20} color={COLORS.green} />
+          </View>
+          <View style={styles.reviewCopy}>
+            <Text style={styles.reviewButtonText}>Driver payment methods</Text>
+            <Text style={styles.reviewSubtitle}>Manage options drivers can select</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
         </Pressable>

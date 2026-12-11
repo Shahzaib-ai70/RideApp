@@ -13,6 +13,7 @@ import DriverReviewConsole from './DriverReviewConsole';
 import AdminUserConsole from './AdminUserConsole';
 import AdminReportConsole from './AdminReportConsole';
 import AdminSupportConsole from './AdminSupportConsole';
+import AdminPaymentMethodsConsole from './AdminPaymentMethodsConsole';
 import { adminApi } from '../lib/adminApi';
 import { withTimeout } from '../lib/withTimeout';
 
@@ -36,6 +37,7 @@ export default function AdminScreen() {
   const [showUsers, setShowUsers] = useState(false);
   const [showReports, setShowReports] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
+  const [showPaymentMethods, setShowPaymentMethods] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -224,6 +226,9 @@ export default function AdminScreen() {
   if (showSupport) {
     return <AdminSupportConsole onClose={() => setShowSupport(false)} />;
   }
+  if (showPaymentMethods) {
+    return <AdminPaymentMethodsConsole onClose={() => setShowPaymentMethods(false)} />;
+  }
 
   return (
     <AdminDashboard
@@ -233,6 +238,7 @@ export default function AdminScreen() {
       onOpenReviews={() => setShowReviews(true)}
       onOpenReports={() => setShowReports(true)}
       onOpenSupport={() => setShowSupport(true)}
+      onOpenPaymentMethods={() => setShowPaymentMethods(true)}
       onOpenUsers={(search = '') => {
         setUserSearch(search);
         setShowUsers(true);

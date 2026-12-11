@@ -53,6 +53,11 @@ type DriverRideHistory = {
   cash_collected: boolean;
   completed_at: string;
 };
+type DriverPaymentMethod = {
+  id: string;
+  name: string;
+  is_cash: boolean;
+};
 type DriverDashboard = {
   profile: { display_name: string; email: string };
   application: {
@@ -71,6 +76,8 @@ type DriverDashboard = {
   };
   recent_rides: DriverRideHistory[];
   payment_method: 'cash';
+  payment_methods: DriverPaymentMethod[];
+  selected_payment_method_ids: string[];
 };
 
 const VEHICLES: Vehicle[] = ['Bike', 'Rickshaw', 'Car', 'Premium'];
@@ -157,7 +164,12 @@ function isDriverDashboard(value: unknown): value is DriverDashboard {
   const dashboard = value as Record<string, unknown>;
   if (typeof dashboard.profile !== 'object' || dashboard.profile === null
     || typeof dashboard.summary !== 'object' || dashboard.summary === null
-    || !Array.isArray(dashboard.recent_rides) || dashboard.payment_method !== 'cash') return false;
+    || !Array.isArray(dashboard.recent_rides)
+    || !Array.isArray(dashboard.payment_methods)
+    || !Array.isArray(dashboard.selected_payment_method_ids)
+    || dashboard.payment_method !== 'cash') return false;
+  const paymentMethods = dashboard.payment_methods;
+  const selectedPaymentMethodIds = dashboard.selected_payment_method_ids;
 
   const profile = dashboard.profile as Record<string, unknown>;
   const summary = dashboard.summary as Record<string, unknown>;
@@ -180,6 +192,18 @@ function isDriverDashboard(value: unknown): value is DriverDashboard {
     && finiteNumber(summary.completed_rides)
     && finiteNumber(summary.cash_collected)
     && finiteNumber(summary.cash_not_confirmed)
+    && paymentMethods.every((method: unknown) =>
+      typeof method === 'object'
+        && method !== null
+        && typeof (method as Record<string, unknown>).id === 'string'
+        && typeof (method as Record<string, unknown>).name === 'string'
+        && typeof (method as Record<string, unknown>).is_cash === 'boolean')
+    && selectedPaymentMethodIds.every((id: unknown) => typeof id === 'string')
+    && selectedPaymentMethodIds.every((id: string) =>
+      paymentMethods.some((method: unknown) =>
+        typeof method === 'object'
+          && method !== null
+          && (method as Record<string, unknown>).id === id))
     && dashboard.recent_rides.every((ride: unknown) => {
       if (typeof ride !== 'object' || ride === null) return false;
       const item = ride as Record<string, unknown>;
@@ -226,6 +250,11 @@ export default function DriverScreen() {
   const [dashboard, setDashboard] = useState<DriverDashboard | null>(null);
   const [dashboardError, setDashboardError] = useState('');
   const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [paymentMethodsExpanded, setPaymentMethodsExpanded] = useState(false);
+  const [selectedPaymentMethodIds, setSelectedPaymentMethodIds] = useState<string[]>([]);
+  const [savingPaymentMethods, setSavingPaymentMethods] = useState(false);
+  const [paymentMethodsError, setPaymentMethodsError] = useState('');
+  const [paymentMethodsNotice, setPaymentMethodsNotice] = useState('');
   const [driverPage, setDriverPage] = useState<DriverPage>('dashboard');
   const [rideChatVisible, setRideChatVisible] = useState(false);
   const [lastPoint, setLastPoint] = useState<MapPoint | null>(null);
@@ -247,6 +276,8 @@ export default function DriverScreen() {
   const refreshDashboard = useCallback(async () => {
     if (!session) {
       setDashboard(null);
+      setSelectedPaymentMethodIds([]);
+      setPaymentMethodsExpanded(false);
       setDashboardLoading(false);
       return;
     }
@@ -258,6 +289,10 @@ export default function DriverScreen() {
         throw new Error('The server returned invalid driver dashboard data.');
       }
       setDashboard(result);
+      const selectedMethodIds = result.selected_payment_method_ids.length
+        ? result.selected_payment_method_ids
+        : result.payment_methods.filter((method) => method.is_cash).map((method) => method.id);
+      setSelectedPaymentMethodIds(selectedMethodIds);
       setDisplayName(result.application?.full_name || result.profile.display_name);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Could not load driver account details.';
@@ -268,6 +303,48 @@ export default function DriverScreen() {
       setDashboardLoading(false);
     }
   }, [session]);
+
+  const togglePaymentMethod = (methodId: string) => {
+    setSelectedPaymentMethodIds((current) => current.includes(methodId)
+      ? current.filter((id) => id !== methodId)
+      : [...current, methodId]);
+    setPaymentMethodsError('');
+    setPaymentMethodsNotice('');
+  };
+
+  const savePaymentMethods = async () => {
+    if (!selectedPaymentMethodIds.length) {
+      setPaymentMethodsError('Select at least one payment method.');
+      return;
+    }
+    setSavingPaymentMethods(true);
+    setPaymentMethodsError('');
+    setPaymentMethodsNotice('');
+    try {
+      const result = await apiRequest<{ selected_payment_method_ids: string[] }>(
+        '/driver/payment-methods',
+        {
+          method: 'POST',
+          body: JSON.stringify({ method_ids: selectedPaymentMethodIds }),
+        },
+      );
+      if (!Array.isArray(result.selected_payment_method_ids)
+        || !result.selected_payment_method_ids.every((id) => typeof id === 'string')) {
+        throw new Error('The server returned invalid saved payment methods.');
+      }
+      setSelectedPaymentMethodIds(result.selected_payment_method_ids);
+      setDashboard((current) => current
+        ? { ...current, selected_payment_method_ids: result.selected_payment_method_ids }
+        : current);
+      setPaymentMethodsNotice('Your accepted payment methods have been saved.');
+    } catch (saveError: unknown) {
+      setPaymentMethodsError(saveError instanceof Error
+        ? saveError.message
+        : 'Could not save your payment methods.');
+    } finally {
+      setSavingPaymentMethods(false);
+    }
+  };
 
   const refreshApplication = useCallback(async () => {
     const loadVersion = ++applicationLoadVersion.current;
@@ -982,16 +1059,72 @@ export default function DriverScreen() {
           </View>
 
           <View style={styles.paymentCard}>
-            <View style={styles.sectionIcon}>
-              <Ionicons name="cash-outline" size={18} color={COLORS.green} />
-            </View>
-            <View style={styles.sectionHeadingCopy}>
-              <Text style={styles.cardTitle}>Payment method</Text>
-              <Text style={styles.cardSubtitle}>Cash only · collect the fare directly from the rider.</Text>
-              <Text style={styles.smallNote}>
-                Bank, JazzCash, Easypaisa, card payments, and electronic payouts are not connected.
-              </Text>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: paymentMethodsExpanded }}
+              onPress={() => setPaymentMethodsExpanded((expanded) => !expanded)}
+              style={styles.paymentCardHeader}
+            >
+              <View style={styles.sectionIcon}>
+                <Ionicons name="cash-outline" size={18} color={COLORS.green} />
+              </View>
+              <View style={styles.sectionHeadingCopy}>
+                <Text style={styles.cardTitle}>Payment method</Text>
+                <Text style={styles.cardSubtitle}>
+                  {dashboard.payment_methods
+                    .filter((method) => selectedPaymentMethodIds.includes(method.id))
+                    .map((method) => method.name)
+                    .join(', ') || 'Choose payment methods'}
+                </Text>
+              </View>
+              <Ionicons
+                name={paymentMethodsExpanded ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color={COLORS.green}
+              />
+            </Pressable>
+            {paymentMethodsExpanded ? (
+              <View style={styles.paymentOptions}>
+                <Text style={styles.smallNote}>
+                  Select the payment methods you accept. Payment processing is not connected in the app.
+                </Text>
+                {dashboard.payment_methods.map((method) => {
+                  const selected = selectedPaymentMethodIds.includes(method.id);
+                  return (
+                    <Pressable
+                      key={method.id}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected, disabled: savingPaymentMethods }}
+                      disabled={savingPaymentMethods}
+                      onPress={() => togglePaymentMethod(method.id)}
+                      style={styles.paymentOption}
+                    >
+                      <Ionicons
+                        name={selected ? 'checkbox' : 'square-outline'}
+                        size={19}
+                        color={selected ? COLORS.green : COLORS.muted}
+                      />
+                      <Text style={styles.paymentOptionText}>{method.name}</Text>
+                    </Pressable>
+                  );
+                })}
+                {paymentMethodsError ? <Text style={styles.errorText}>{paymentMethodsError}</Text> : null}
+                {paymentMethodsNotice ? <Text style={styles.paymentMethodsNotice}>{paymentMethodsNotice}</Text> : null}
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={savingPaymentMethods || !selectedPaymentMethodIds.length}
+                  onPress={() => void savePaymentMethods()}
+                  style={[
+                    styles.savePaymentMethodsButton,
+                    (savingPaymentMethods || !selectedPaymentMethodIds.length) && styles.disabledPaymentMethodsButton,
+                  ]}
+                >
+                  {savingPaymentMethods
+                    ? <ActivityIndicator color={COLORS.white} />
+                    : <Text style={styles.savePaymentMethodsText}>Save payment methods</Text>}
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         </>
       ) : null}
@@ -1599,15 +1732,20 @@ const styles = StyleSheet.create({
   earningsStatLabel: { marginTop: 3, color: '#D8E5EF', fontSize: 9 },
   earningsStatDivider: { width: 1, height: 30, marginHorizontal: 14, backgroundColor: 'rgba(255,255,255,0.2)' },
   paymentCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
     padding: 14,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.line,
     backgroundColor: COLORS.white,
   },
+  paymentCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  paymentOptions: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: COLORS.line, gap: 8 },
+  paymentOption: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 3 },
+  paymentOptionText: { color: COLORS.ink, fontSize: 12, fontWeight: '700' },
+  savePaymentMethodsButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', marginTop: 2, borderRadius: 10, backgroundColor: COLORS.green },
+  savePaymentMethodsText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
+  disabledPaymentMethodsButton: { opacity: 0.55 },
+  paymentMethodsNotice: { color: COLORS.green, fontSize: 11, lineHeight: 16 },
   onlineButton: {
     minHeight: 48,
     marginTop: 0,

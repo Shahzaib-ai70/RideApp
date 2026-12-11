@@ -1208,6 +1208,58 @@ async function route(request, response, url) {
       sendJson(response, 200, await adminDashboard());
       return;
     }
+    if (method === 'GET' && pathname === '/api/admin/payment-methods') {
+      const methods = await pool.query(
+        `select id, name, is_active, is_cash
+         from payment_methods
+         order by is_cash desc, lower(name), id`,
+      );
+      sendJson(response, 200, { payment_methods: methods.rows });
+      return;
+    }
+    if (method === 'POST' && pathname === '/api/admin/payment-methods') {
+      const body = await readJson(request);
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (name.length < 2 || name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)) {
+        throw fail('Enter a payment method name between 2 and 40 characters.');
+      }
+      const result = await pool.query(
+        `insert into payment_methods (name)
+         values ($1)
+         on conflict (lower(name)) do nothing
+         returning id, name, is_active, is_cash`,
+        [name],
+      );
+      if (!result.rowCount) throw fail('That payment method already exists.', 409);
+      sendJson(response, 201, { payment_method: result.rows[0] });
+      return;
+    }
+    const paymentMethodMatch = pathname.match(
+      /^\/api\/admin\/payment-methods\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+    );
+    if (method === 'PATCH' && paymentMethodMatch) {
+      const body = await readJson(request);
+      if (typeof body.is_active !== 'boolean') throw fail('Choose whether this payment method is active.');
+      const result = await pool.query(
+        `update payment_methods
+         set is_active=$2
+         where id=$1 and is_cash=false
+         returning id, name, is_active, is_cash`,
+        [paymentMethodMatch[1], body.is_active],
+      );
+      if (!result.rowCount) {
+        const existing = await pool.query(
+          'select is_cash from payment_methods where id=$1',
+          [paymentMethodMatch[1]],
+        );
+        if (existing.rowCount && existing.rows[0].is_cash) {
+          throw fail('Cash is always available and cannot be disabled.', 400);
+        }
+        throw fail('Payment method not found.', 404);
+      }
+      sendJson(response, 200, { payment_method: result.rows[0] });
+      return;
+    }
     if (method === 'GET' && pathname === '/api/admin/users') {
       const requestedLimit = Number(url.searchParams.get('limit') ?? 50);
       const requestedOffset = Number(url.searchParams.get('offset') ?? 0);
@@ -1849,6 +1901,17 @@ async function route(request, response, url) {
         [user.id],
       ),
     ]);
+    const paymentMethods = await pool.query(
+      `select pm.id, pm.name, pm.is_cash,
+              exists (
+                select 1 from driver_payment_methods dpm
+                where dpm.user_id=$1 and dpm.payment_method_id=pm.id
+              ) as selected
+       from payment_methods pm
+       where pm.is_active=true
+       order by pm.is_cash desc, lower(pm.name), pm.id`,
+      [user.id],
+    );
     const driverProfile = application.rows[0] ?? null;
     sendJson(response, 200, {
       profile: { display_name: user.display_name, email: user.email },
@@ -1860,7 +1923,54 @@ async function route(request, response, url) {
       summary: summary.rows[0],
       recent_rides: rides.rows,
       payment_method: 'cash',
+      payment_methods: paymentMethods.rows,
+      selected_payment_method_ids: paymentMethods.rows
+        .filter((method) => method.selected)
+        .map((method) => method.id),
     });
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/api/driver/payment-methods') {
+    const user = await requireUser(request);
+    const body = await readJson(request);
+    if (!Array.isArray(body.method_ids)
+      || body.method_ids.length < 1
+      || body.method_ids.length > 20
+      || !body.method_ids.every((id) => typeof id === 'string'
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+      || new Set(body.method_ids).size !== body.method_ids.length) {
+      throw fail('Select at least one valid payment method.');
+    }
+    const selectedIds = body.method_ids;
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      const available = await client.query(
+        `select id
+         from payment_methods
+         where is_active=true and id=any($1::uuid[])
+         for share`,
+        [selectedIds],
+      );
+      if (available.rowCount !== selectedIds.length) {
+        throw fail('One or more selected payment methods are no longer available. Refresh and try again.', 409);
+      }
+      await client.query('delete from driver_payment_methods where user_id=$1', [user.id]);
+      await client.query(
+        `insert into driver_payment_methods (user_id, payment_method_id)
+         select $1, selected.payment_method_id
+         from unnest($2::uuid[]) as selected(payment_method_id)`,
+        [user.id, selectedIds],
+      );
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback');
+      throw error;
+    } finally {
+      client.release();
+    }
+    sendJson(response, 200, { selected_payment_method_ids: selectedIds });
     return;
   }
 

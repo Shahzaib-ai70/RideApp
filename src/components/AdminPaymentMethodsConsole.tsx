@@ -1,0 +1,238 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { Pressable, Text, TextInput } from './AppText';
+import { adminApi } from '../lib/adminApi';
+
+const COLORS = {
+  ink: '#12273A',
+  muted: '#63798A',
+  green: '#0B786F',
+  lime: '#D9F5EA',
+  paper: '#F1F6F5',
+  line: '#DCE8E5',
+  white: '#FFFFFF',
+  red: '#C34242',
+};
+
+type PaymentMethod = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  is_cash: boolean;
+};
+
+function isPaymentMethod(value: unknown): value is PaymentMethod {
+  return typeof value === 'object'
+    && value !== null
+    && typeof (value as Record<string, unknown>).id === 'string'
+    && typeof (value as Record<string, unknown>).name === 'string'
+    && typeof (value as Record<string, unknown>).is_active === 'boolean'
+    && typeof (value as Record<string, unknown>).is_cash === 'boolean';
+}
+
+export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () => void }) {
+  const [methods, setMethods] = useState<PaymentMethod[]>([]);
+  const [name, setName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const loadMethods = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const result: unknown = await adminApi<unknown>('/api/admin/payment-methods');
+      if (typeof result !== 'object' || result === null
+        || !Array.isArray((result as Record<string, unknown>).payment_methods)
+        || !(result as { payment_methods: unknown[] }).payment_methods.every(isPaymentMethod)) {
+        throw new Error('The server returned invalid payment method settings.');
+      }
+      setMethods((result as { payment_methods: PaymentMethod[] }).payment_methods);
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : 'Could not load payment methods.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(loadMethods);
+  }, [loadMethods]);
+
+  const addMethod = async () => {
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 40) {
+      setError('Enter a payment method name between 2 and 40 characters.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await adminApi('/api/admin/payment-methods', {
+        method: 'POST',
+        body: JSON.stringify({ name: trimmedName }),
+      });
+      setName('');
+      setNotice('Payment method added and made available to drivers.');
+      await loadMethods();
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not add this payment method.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setMethodActive = async (method: PaymentMethod) => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await adminApi(`/api/admin/payment-methods/${method.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: !method.is_active }),
+      });
+      setNotice(method.is_active
+        ? 'Payment method hidden from driver choices.'
+        : 'Payment method made available to drivers.');
+      await loadMethods();
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not update this payment method.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      <View style={styles.content}>
+        <View style={styles.topBar}>
+          <View style={styles.heading}>
+            <View style={styles.iconBox}>
+              <Ionicons name="card-outline" size={20} color={COLORS.lime} />
+            </View>
+            <View style={styles.headingCopy}>
+              <Text style={styles.eyebrow}>DRIVER SETTINGS</Text>
+              <Text style={styles.title}>Payment methods</Text>
+            </View>
+          </View>
+          <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeButton}>
+            <Ionicons name="arrow-back-outline" size={15} color={COLORS.green} />
+            <Text style={styles.closeText}>Back to admin</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Add a payment option</Text>
+          <Text style={styles.copy}>
+            Drivers can choose which enabled methods they accept. This setting does not connect or process payments.
+          </Text>
+          <View style={styles.addRow}>
+            <TextInput
+              accessibilityLabel="New payment method name"
+              maxLength={40}
+              onChangeText={setName}
+              placeholder="For example, Easypaisa"
+              returnKeyType="done"
+              style={styles.input}
+              value={name}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving || name.trim().length < 2}
+              onPress={() => void addMethod()}
+              style={[styles.addButton, (saving || name.trim().length < 2) && styles.disabled]}
+            >
+              {saving ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.addText}>Add</Text>}
+            </Pressable>
+          </View>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.listHeading}>
+            <Text style={styles.cardTitle}>Available options</Text>
+            <Pressable accessibilityRole="button" onPress={() => void loadMethods()}>
+              <Text style={styles.refreshText}>Refresh</Text>
+            </Pressable>
+          </View>
+          {loading ? <ActivityIndicator color={COLORS.green} /> : null}
+          {!loading && methods.length === 0 ? (
+            <Text style={styles.copy}>No payment methods are configured.</Text>
+          ) : null}
+          {methods.map((method) => (
+            <View key={method.id} style={styles.methodRow}>
+              <View style={styles.methodCopy}>
+                <Text style={styles.methodName}>{method.name}</Text>
+                <Text style={styles.methodStatus}>
+                  {method.is_cash ? 'Always available' : method.is_active ? 'Available to drivers' : 'Hidden from drivers'}
+                </Text>
+              </View>
+              {method.is_cash ? (
+                <View style={styles.alwaysBadge}>
+                  <Text style={styles.alwaysText}>Required</Text>
+                </View>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${method.is_active ? 'Disable' : 'Enable'} ${method.name}`}
+                  disabled={saving}
+                  onPress={() => void setMethodActive(method)}
+                  style={[styles.toggle, method.is_active ? styles.toggleActive : styles.toggleInactive]}
+                >
+                  <Text style={[styles.toggleText, method.is_active && styles.toggleTextActive]}>
+                    {method.is_active ? 'Enabled' : 'Disabled'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          ))}
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flexGrow: 1, padding: 18, paddingTop: 22, paddingBottom: 40, backgroundColor: COLORS.paper },
+  content: { width: '100%', maxWidth: 900, alignSelf: 'center', gap: 14 },
+  topBar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, marginBottom: 8 },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  iconBox: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: COLORS.green },
+  headingCopy: { gap: 3 },
+  eyebrow: { color: COLORS.green, fontSize: 9, fontWeight: '900', letterSpacing: 1.3 },
+  title: { color: COLORS.ink, fontSize: 21, fontWeight: '900' },
+  closeButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 11, paddingVertical: 9, borderRadius: 10, backgroundColor: COLORS.white },
+  closeText: { color: COLORS.green, fontSize: 10, fontWeight: '800' },
+  card: { padding: 16, borderWidth: 1, borderColor: COLORS.line, borderRadius: 16, backgroundColor: COLORS.white, gap: 12 },
+  cardTitle: { color: COLORS.ink, fontSize: 15, fontWeight: '900' },
+  copy: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
+  addRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  input: { minHeight: 44, flex: 1, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, color: COLORS.ink, fontSize: 12 },
+  addButton: { minHeight: 44, minWidth: 72, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10, backgroundColor: COLORS.green },
+  addText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
+  disabled: { opacity: 0.55 },
+  error: { color: COLORS.red, fontSize: 11, lineHeight: 16 },
+  notice: { color: COLORS.green, fontSize: 11, lineHeight: 16 },
+  listHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  refreshText: { color: COLORS.green, fontSize: 11, fontWeight: '800' },
+  methodRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: COLORS.line },
+  methodCopy: { flex: 1, gap: 3 },
+  methodName: { color: COLORS.ink, fontSize: 12, fontWeight: '800' },
+  methodStatus: { color: COLORS.muted, fontSize: 10 },
+  alwaysBadge: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20, backgroundColor: COLORS.lime },
+  alwaysText: { color: COLORS.green, fontSize: 9, fontWeight: '900' },
+  toggle: { minWidth: 78, alignItems: 'center', paddingHorizontal: 9, paddingVertical: 7, borderRadius: 20 },
+  toggleActive: { backgroundColor: COLORS.lime },
+  toggleInactive: { backgroundColor: COLORS.paper },
+  toggleText: { color: COLORS.muted, fontSize: 9, fontWeight: '800' },
+  toggleTextActive: { color: COLORS.green },
+});

@@ -92,6 +92,30 @@ create table if not exists driver_presence (
 create index if not exists driver_presence_online_idx
   on driver_presence (vehicle, updated_at desc) where is_online;
 
+create table if not exists payment_methods (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(name) between 2 and 40),
+  is_active boolean not null default true,
+  is_cash boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists payment_methods_name_lower_idx
+  on payment_methods (lower(name));
+create unique index if not exists payment_methods_cash_idx
+  on payment_methods (is_cash) where is_cash;
+
+insert into payment_methods (name, is_active, is_cash)
+values ('Cash', true, true)
+on conflict do nothing;
+
+create table if not exists driver_payment_methods (
+  user_id uuid not null references app_users(id) on delete cascade,
+  payment_method_id uuid not null references payment_methods(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, payment_method_id)
+);
+
 create table if not exists ride_requests (
   id uuid primary key default gen_random_uuid(),
   rider_id uuid not null references app_users(id) on delete cascade,
