@@ -3,11 +3,13 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
 import { Link, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Image,
   Keyboard,
+  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -48,6 +50,92 @@ type MapViewport = Coordinate & { latitudeDelta: number; longitudeDelta: number 
 type Vehicle = 'Bike' | 'Rickshaw' | 'Car' | 'Premium';
 type Screen = 'Ride' | 'Trips' | 'Profile';
 type RouteField = 'pickup' | 'destination';
+type SafetyTopicKey =
+  | 'proactive_support'
+  | 'driver_review'
+  | 'privacy'
+  | 'ride_safety'
+  | 'accident_steps'
+  | 'emergency_contacts';
+
+const SAFETY_TOPICS: {
+  key: SafetyTopicKey;
+  title: string;
+  summary: string;
+  icon: ComponentProps<typeof Ionicons>['name'];
+  instructions: string[];
+}[] = [
+  {
+    key: 'proactive_support',
+    title: 'Support when you need it',
+    summary: 'How to reach Sawaari and what support is available.',
+    icon: 'chatbubbles-outline',
+    instructions: [
+      'Use Help & support in your Profile to start a chat with the Sawaari support team.',
+      'For a faster response, include your ride details and a clear description of the issue. Never send your password or one-time verification code.',
+      'Sawaari support is not an emergency service. If anyone is in immediate danger, call local emergency services first.',
+    ],
+  },
+  {
+    key: 'driver_review',
+    title: 'Driver and vehicle review',
+    summary: 'What Sawaari checks before driver mode is approved.',
+    icon: 'shield-checkmark-outline',
+    instructions: [
+      'Driver applications and submitted identity and vehicle documents are reviewed by Sawaari administrators before driver mode is approved.',
+      'This is a manual platform review, not a government identity check or a guarantee of a person’s conduct or document authenticity.',
+      'After a ride is accepted, check that the driver and vehicle details shown in the app match the person and vehicle arriving.',
+    ],
+  },
+  {
+    key: 'privacy',
+    title: 'Keep your information private',
+    summary: 'Simple ways to protect your account and personal details.',
+    icon: 'lock-closed-outline',
+    instructions: [
+      'Never share your password or one-time verification codes, including with someone claiming to be support.',
+      'Share pickup and destination details only as needed for your ride. Address search and map features may send search text or coordinates to the map provider.',
+      'Review the Privacy Policy from your Profile to see what information the service uses and shares.',
+    ],
+  },
+  {
+    key: 'ride_safety',
+    title: 'Before and during every ride',
+    summary: 'Practical checks for riders and drivers.',
+    icon: 'car-outline',
+    instructions: [
+      'Before starting, confirm the pickup, destination, vehicle, and final fare with the other person.',
+      'Check the arriving vehicle and driver details against the accepted ride in the app. Do not start if they do not match.',
+      'Use a seat belt or helmet where available, keep belongings with you, and tell someone you trust about your trip if you feel safer doing so.',
+      'Sawaari does not currently provide SOS or live trip monitoring. Contact local emergency services if you need urgent help.',
+    ],
+  },
+  {
+    key: 'accident_steps',
+    title: 'If there is an accident',
+    summary: 'Immediate steps to help keep people safe.',
+    icon: 'warning-outline',
+    instructions: [
+      'Move away from traffic or other immediate danger if it is safe to do so. Do not put yourself at risk.',
+      'Call the local ambulance or rescue service. In Punjab, Rescue 1122 lists 1122 as its emergency number; availability and numbers can vary by area.',
+      'For police assistance in Punjab, Punjab Police lists 15. Give responders your exact location, the number of people involved, and any immediate hazards.',
+      'Do not move an injured person unless there is an immediate danger. Follow the emergency operator’s instructions.',
+      'Once everyone is safe, contact Sawaari support about the ride. Support cannot dispatch emergency responders.',
+    ],
+  },
+  {
+    key: 'emergency_contacts',
+    title: 'Plan an emergency contact',
+    summary: 'Prepare a trusted person before your trip.',
+    icon: 'people-outline',
+    instructions: [
+      'Save a trusted person’s phone number in your device before you travel.',
+      'If you want someone to know your plans, send them your pickup, destination, and expected arrival time yourself.',
+      'Sawaari does not currently store emergency contacts or automatically share trips with them.',
+      'If you need immediate help, call your local emergency service directly.',
+    ],
+  },
+];
 
 type Ride = {
   id: string;
@@ -251,6 +339,10 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
   const [locationPromptVisible, setLocationPromptVisible] = useState(false);
   const [supportChatVisible, setSupportChatVisible] = useState(false);
   const [languagePickerVisible, setLanguagePickerVisible] = useState(false);
+  const [safetyCentreVisible, setSafetyCentreVisible] = useState(false);
+  const [selectedSafetyTopic, setSelectedSafetyTopic] = useState<SafetyTopicKey | null>(null);
+  const [safetyActionError, setSafetyActionError] = useState('');
+  const [pendingEmergencyNumber, setPendingEmergencyNumber] = useState<'15' | '1122' | null>(null);
   const [rideChatVisible, setRideChatVisible] = useState(false);
   const [rideChatRequestId, setRideChatRequestId] = useState<string | null>(null);
   const [locationCanAskAgain, setLocationCanAskAgain] = useState(true);
@@ -286,6 +378,24 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         message: error instanceof Error ? error.message : t('Please try again.'),
       });
     }
+  };
+  const openEmergencyDialer = async (number: '15' | '1122') => {
+    try {
+      await Linking.openURL(`tel:${number}`);
+      setSafetyActionError('');
+      setPendingEmergencyNumber(null);
+    } catch (error) {
+      console.error(`Could not open the phone dialer for ${number}.`, error);
+      setSafetyActionError(t('Could not open the phone dialer. Please call your local emergency number directly.'));
+    }
+  };
+  const requestEmergencyDialer = (number: '15' | '1122') => {
+    setSafetyActionError('');
+    setPendingEmergencyNumber(number);
+  };
+  const openSafetyTopic = (topic: SafetyTopicKey) => {
+    setSafetyActionError('');
+    setSelectedSafetyTopic(topic);
   };
   const openRideChat = (rideId: string) => {
     setRideChatRequestId(rideId);
@@ -2656,6 +2766,224 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
     </View>
   );
 
+  const renderSafetyCentre = () => {
+    const activeTopic = SAFETY_TOPICS.find((topic) => topic.key === selectedSafetyTopic);
+    const renderDialerConfirmation = () => pendingEmergencyNumber ? (
+      <View style={styles.safetyCallConfirm}>
+        <Text style={styles.safetyCallConfirmTitle}>
+          {t(pendingEmergencyNumber === '15' ? 'Call Punjab Police?' : 'Call Rescue 1122?')}
+        </Text>
+        <Text style={styles.safetyCallConfirmCopy}>
+          {t('This will open your phone dialer. Check your local emergency number and confirm the call there.')}
+        </Text>
+        <View style={styles.safetyCallConfirmActions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setPendingEmergencyNumber(null)}
+            style={styles.safetyCallCancel}
+          >
+            <Text style={styles.safetyCallCancelText}>{t('Cancel')}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void openEmergencyDialer(pendingEmergencyNumber)}
+            style={styles.safetyCallConfirmButton}
+          >
+            <Text style={styles.safetyCallConfirmButtonText}>{t('Open dialer')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    ) : null;
+    const closeSafetyCentre = () => {
+      setSafetyCentreVisible(false);
+      setSelectedSafetyTopic(null);
+      setSafetyActionError('');
+      setPendingEmergencyNumber(null);
+    };
+
+    return (
+      <Modal
+        visible={safetyCentreVisible}
+        animationType="slide"
+        onRequestClose={() => {
+          if (selectedSafetyTopic) setSelectedSafetyTopic(null);
+          else closeSafetyCentre();
+        }}
+      >
+        <SafeAreaView edges={['top', 'left', 'right']} style={styles.safetyPage}>
+          <View style={styles.safetyHeader}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={selectedSafetyTopic ? 'Back to safety topics' : 'Close safety centre'}
+              onPress={() => {
+                if (selectedSafetyTopic) setSelectedSafetyTopic(null);
+                else closeSafetyCentre();
+              }}
+              style={styles.safetyBackButton}
+            >
+              <Ionicons
+                name={selectedSafetyTopic ? 'arrow-back' : 'close'}
+                size={21}
+                color={COLORS.ink}
+              />
+            </Pressable>
+            <Text style={styles.safetyHeaderTitle}>
+              {activeTopic ? t(activeTopic.title) : t('Safety centre')}
+            </Text>
+            <View style={styles.safetyHeaderSpacer} />
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.safetyContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {activeTopic ? (
+              <>
+                <View style={styles.safetyDetailHero}>
+                  <View style={styles.safetyDetailIcon}>
+                    <Ionicons name={activeTopic.icon} size={27} color={COLORS.green} />
+                  </View>
+                  <Text style={styles.safetyDetailTitle}>{t(activeTopic.title)}</Text>
+                  <Text style={styles.safetyDetailSubtitle}>{t(activeTopic.summary)}</Text>
+                </View>
+                <View style={styles.safetyInstructions}>
+                  {activeTopic.instructions.map((instruction, index) => (
+                    <View key={instruction} style={styles.safetyInstruction}>
+                      <View style={styles.safetyStepNumber}>
+                        <Text style={styles.safetyStepNumberText}>{index + 1}</Text>
+                      </View>
+                      <Text style={styles.safetyInstructionText}>{t(instruction)}</Text>
+                    </View>
+                  ))}
+                </View>
+                {activeTopic.key === 'accident_steps' ? (
+                  <View style={styles.safetyEmergencyActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => requestEmergencyDialer('1122')}
+                      style={styles.safetyRescueButton}
+                    >
+                      <Ionicons name="call-outline" size={18} color={COLORS.white} />
+                      <Text style={styles.safetyRescueButtonText}>{t('Call Rescue 1122')}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => requestEmergencyDialer('15')}
+                      style={styles.safetyPoliceButton}
+                    >
+                      <Ionicons name="call-outline" size={18} color={COLORS.green} />
+                      <Text style={styles.safetyPoliceButtonText}>{t('Call Police 15')}</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {renderDialerConfirmation()}
+                {safetyActionError ? (
+                  <Text accessibilityRole="alert" style={styles.safetyActionError}>
+                    {safetyActionError}
+                  </Text>
+                ) : null}
+                <View style={styles.safetyLimitNote}>
+                  <Ionicons name="information-circle-outline" size={19} color={COLORS.orange} />
+                  <Text style={styles.safetyLimitText}>
+                    {t('Sawaari does not currently provide an in-app SOS button or live trip monitoring.')}
+                  </Text>
+                </View>
+              </>
+            ) : (
+              <>
+                <View style={styles.safetyWelcome}>
+                  <View style={styles.safetyWelcomeMark}>
+                    <Ionicons name="shield-checkmark" size={27} color={COLORS.green} />
+                  </View>
+                  <Text style={styles.safetyWelcomeTitle}>{t('Safety, with clear steps')}</Text>
+                  <Text style={styles.safetyWelcomeCopy}>
+                    {t('Explore practical guidance and the protections Sawaari currently provides. This page is guidance, not emergency monitoring.')}
+                  </Text>
+                </View>
+
+                <View style={styles.safetyQuickActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      closeSafetyCentre();
+                      setSupportChatVisible(true);
+                    }}
+                    style={styles.safetyQuickCard}
+                  >
+                    <View style={styles.safetyQuickIcon}>
+                      <Ionicons name="chatbubbles-outline" size={21} color={COLORS.green} />
+                    </View>
+                    <Text style={styles.safetyQuickTitle}>{t('Contact support')}</Text>
+                    <Text style={styles.safetyQuickSubtitle}>{t('Open a private support chat')}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => openSafetyTopic('emergency_contacts')}
+                    style={styles.safetyQuickCard}
+                  >
+                    <View style={styles.safetyQuickIcon}>
+                      <Ionicons name="people-outline" size={21} color={COLORS.green} />
+                    </View>
+                    <Text style={styles.safetyQuickTitle}>{t('Trusted contact')}</Text>
+                    <Text style={styles.safetyQuickSubtitle}>{t('Prepare someone you trust')}</Text>
+                  </Pressable>
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => requestEmergencyDialer('15')}
+                  style={styles.safetyPoliceCall}
+                >
+                  <View style={styles.safetyPoliceCallIcon}>
+                    <Ionicons name="call" size={20} color={COLORS.white} />
+                  </View>
+                  <View style={styles.safetyPoliceCallCopy}>
+                    <Text style={styles.safetyPoliceCallTitle}>{t('Call Police 15')}</Text>
+                    <Text style={styles.safetyPoliceCallSubtitle}>
+                      {t('Punjab Police lists 15. Your local emergency number may differ.')}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={19} color={COLORS.white} />
+                </Pressable>
+                {renderDialerConfirmation()}
+                {safetyActionError ? (
+                  <Text accessibilityRole="alert" style={styles.safetyActionError}>
+                    {safetyActionError}
+                  </Text>
+                ) : null}
+
+                <View style={styles.safetyTopicsHeading}>
+                  <Text style={styles.safetyTopicsTitle}>{t('Safety guides')}</Text>
+                  <Text style={styles.safetyTopicsSubtitle}>{t('Choose a topic for step-by-step guidance')}</Text>
+                </View>
+                <View style={styles.safetyTopics}>
+                  {SAFETY_TOPICS.filter((topic) => topic.key !== 'emergency_contacts').map((topic) => (
+                    <Pressable
+                      key={topic.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={t(topic.title)}
+                      onPress={() => openSafetyTopic(topic.key)}
+                      style={styles.safetyTopicCard}
+                    >
+                      <View style={styles.safetyTopicIcon}>
+                        <Ionicons name={topic.icon} size={21} color={COLORS.green} />
+                      </View>
+                      <View style={styles.safetyTopicCopy}>
+                        <Text style={styles.safetyTopicTitle}>{t(topic.title)}</Text>
+                        <Text style={styles.safetyTopicSummary}>{t(topic.summary)}</Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    );
+  };
+
   const renderProfileScreen = () => (
     <ScrollView
       style={styles.secondaryScreen}
@@ -2717,10 +3045,10 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open safety centre"
-          onPress={() => showMessage(
-            'Safety centre',
-            'Driver applications are reviewed before approval. Sawaari does not yet provide SOS, live trip tracking, or emergency-response support. If you are in immediate danger, contact local emergency services.',
-          )}
+          onPress={() => {
+            setSelectedSafetyTopic(null);
+            setSafetyCentreVisible(true);
+          }}
           style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
         >
           <View style={styles.menuIcon}>
@@ -2786,6 +3114,7 @@ export default function SawaariApp({ screen }: { screen: Screen }) {
           ? rideStatuses[rideChatRequestId]?.driver_name || 'Your driver'
           : 'Your driver'}
       />
+      {renderSafetyCentre()}
       <Modal
         visible={languagePickerVisible}
         transparent
@@ -3793,6 +4122,60 @@ const styles = StyleSheet.create({
   languageOptionText: { color: COLORS.ink, fontSize: 14, fontWeight: '700' },
   languageCancelButton: { minHeight: 42, marginTop: 2, alignItems: 'center', justifyContent: 'center' },
   languageCancelText: { color: COLORS.muted, fontSize: 12, fontWeight: '700' },
+  safetyPage: { flex: 1, backgroundColor: COLORS.paper },
+  safetyHeader: { minHeight: 58, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: COLORS.line, backgroundColor: COLORS.white },
+  safetyBackButton: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.paper },
+  safetyHeaderTitle: { flex: 1, marginHorizontal: 10, color: COLORS.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
+  safetyHeaderSpacer: { width: 40 },
+  safetyContent: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: 18, paddingBottom: 34, gap: 16 },
+  safetyWelcome: { padding: 18, borderRadius: 22, backgroundColor: '#11283A', gap: 9 },
+  safetyWelcomeMark: { width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#B5F1DF' },
+  safetyWelcomeTitle: { color: COLORS.white, fontSize: 20, fontWeight: '800' },
+  safetyWelcomeCopy: { color: '#D5E3E5', fontSize: 12, lineHeight: 19 },
+  safetyQuickActions: { flexDirection: 'row', gap: 10 },
+  safetyQuickCard: { flex: 1, minHeight: 125, padding: 13, borderRadius: 18, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.white, justifyContent: 'center', gap: 7 },
+  safetyQuickIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2F5EF' },
+  safetyQuickTitle: { color: COLORS.ink, fontSize: 12, fontWeight: '800' },
+  safetyQuickSubtitle: { color: COLORS.muted, fontSize: 10, lineHeight: 15 },
+  safetyPoliceCall: { minHeight: 76, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 18, backgroundColor: '#C34242', flexDirection: 'row', alignItems: 'center', gap: 11 },
+  safetyPoliceCallIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' },
+  safetyPoliceCallCopy: { flex: 1, gap: 3 },
+  safetyPoliceCallTitle: { color: COLORS.white, fontSize: 15, fontWeight: '900' },
+  safetyPoliceCallSubtitle: { color: '#FFF1F1', fontSize: 10, lineHeight: 15 },
+  safetyCallConfirm: { padding: 14, borderRadius: 16, borderWidth: 1, borderColor: '#F0D8B9', backgroundColor: '#FFF8EF', gap: 8 },
+  safetyCallConfirmTitle: { color: COLORS.ink, fontSize: 14, fontWeight: '900' },
+  safetyCallConfirmCopy: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
+  safetyCallConfirmActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 2 },
+  safetyCallCancel: { minHeight: 40, paddingHorizontal: 13, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  safetyCallCancelText: { color: COLORS.muted, fontSize: 11, fontWeight: '700' },
+  safetyCallConfirmButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 11, backgroundColor: '#C34242', alignItems: 'center', justifyContent: 'center' },
+  safetyCallConfirmButtonText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
+  safetyTopicsHeading: { marginTop: 3, gap: 4 },
+  safetyTopicsTitle: { color: COLORS.ink, fontSize: 18, fontWeight: '900' },
+  safetyTopicsSubtitle: { color: COLORS.muted, fontSize: 11, lineHeight: 16 },
+  safetyTopics: { gap: 9 },
+  safetyTopicCard: { minHeight: 76, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.white, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  safetyTopicIcon: { width: 42, height: 42, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2F5EF' },
+  safetyTopicCopy: { flex: 1, gap: 3 },
+  safetyTopicTitle: { color: COLORS.ink, fontSize: 12, fontWeight: '800' },
+  safetyTopicSummary: { color: COLORS.muted, fontSize: 10, lineHeight: 15 },
+  safetyDetailHero: { padding: 18, borderRadius: 20, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.line, gap: 9 },
+  safetyDetailIcon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2F5EF' },
+  safetyDetailTitle: { color: COLORS.ink, fontSize: 19, fontWeight: '900' },
+  safetyDetailSubtitle: { color: COLORS.muted, fontSize: 12, lineHeight: 18 },
+  safetyInstructions: { padding: 15, borderRadius: 18, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.line, gap: 14 },
+  safetyInstruction: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  safetyStepNumber: { width: 25, height: 25, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2F5EF' },
+  safetyStepNumberText: { color: COLORS.green, fontSize: 11, fontWeight: '900' },
+  safetyInstructionText: { flex: 1, color: COLORS.ink, fontSize: 12, lineHeight: 19 },
+  safetyEmergencyActions: { gap: 9 },
+  safetyRescueButton: { minHeight: 48, paddingHorizontal: 14, borderRadius: 14, backgroundColor: COLORS.green, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  safetyRescueButtonText: { color: COLORS.white, fontSize: 13, fontWeight: '800' },
+  safetyPoliceButton: { minHeight: 48, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: COLORS.green, backgroundColor: COLORS.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  safetyPoliceButtonText: { color: COLORS.green, fontSize: 13, fontWeight: '800' },
+  safetyActionError: { color: COLORS.red, fontSize: 12, lineHeight: 18 },
+  safetyLimitNote: { padding: 13, borderRadius: 15, backgroundColor: '#FFF3E7', flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  safetyLimitText: { flex: 1, color: '#775333', fontSize: 11, lineHeight: 17 },
   profileFootnote: { marginTop: 13, padding: 13, borderRadius: 16, backgroundColor: '#FFF3E7', flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
   profileFootnoteText: { flex: 1, color: '#775333', fontSize: 10, lineHeight: 15 },
 });
