@@ -15,6 +15,12 @@ const INK = '#12273A';
 const MUTED = '#63798A';
 const LINE = '#DCE8E5';
 const WHITE = '#FFFFFF';
+const EMAIL_SEND_RATE_LIMIT_ERROR = 'Please wait before requesting another email.';
+const EMAIL_SEND_RATE_LIMIT_NOTICE = 'Your account is waiting for email confirmation. A confirmation email was requested recently. Wait at least 60 seconds before trying again. If five emails were requested in an hour, wait for that limit to reset. Check your inbox and spam folder.';
+
+function isEmailSendRateLimited(error: unknown) {
+  return error instanceof Error && error.message === EMAIL_SEND_RATE_LIMIT_ERROR;
+}
 
 export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: () => void }) {
   const { session, authError, refreshSession } = useAuth();
@@ -63,7 +69,11 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
         && submitError.message.toLowerCase().includes('confirm your email'))) {
         setPendingConfirmationEmail(email.trim());
       }
-      setError(submitError instanceof Error ? submitError.message : 'Could not sign in.');
+      if (isEmailSendRateLimited(submitError)) {
+        setNotice(EMAIL_SEND_RATE_LIMIT_NOTICE);
+      } else {
+        setError(submitError instanceof Error ? submitError.message : 'Could not sign in.');
+      }
     } finally {
       setBusy(false);
     }
@@ -82,7 +92,11 @@ export default function AccountPanel({ onAccountDeleted }: { onAccountDeleted?: 
       });
       setNotice('A new confirmation email was requested. Check your inbox and spam folder.');
     } catch (resendError: unknown) {
-      setError(resendError instanceof Error ? resendError.message : 'Could not resend the confirmation email.');
+      if (isEmailSendRateLimited(resendError)) {
+        setNotice(EMAIL_SEND_RATE_LIMIT_NOTICE);
+      } else {
+        setError(resendError instanceof Error ? resendError.message : 'Could not resend the confirmation email.');
+      }
     } finally {
       setBusy(false);
     }

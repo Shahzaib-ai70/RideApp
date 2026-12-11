@@ -421,6 +421,7 @@ const URDU_TRANSLATIONS: Record<string, string> = {
   'Could not sign in.': 'سائن اِن نہیں ہو سکا۔',
   'A new confirmation email was requested. Check your inbox and spam folder.': 'نئی تصدیقی ای میل کی درخواست بھیج دی گئی ہے۔ اپنا ان باکس اور اسپیم فولڈر دیکھیں۔',
   'Could not resend the confirmation email.': 'تصدیقی ای میل دوبارہ نہیں بھیجی جا سکی۔',
+  'Your account is waiting for email confirmation. A confirmation email was requested recently. Wait at least 60 seconds before trying again. If five emails were requested in an hour, wait for that limit to reset. Check your inbox and spam folder.': 'آپ کا اکاؤنٹ ای میل کی تصدیق کا منتظر ہے۔ تصدیقی ای میل کی درخواست ابھی حال ہی میں کی گئی تھی۔ دوبارہ کوشش سے پہلے کم از کم 60 سیکنڈ انتظار کریں۔ اگر ایک گھنٹے میں پانچ ای میلز کی درخواست کی جا چکی ہے تو اس حد کے ختم ہونے تک انتظار کریں۔ اپنا ان باکس اور اسپیم فولڈر دیکھیں۔',
   'You are signed out.': 'آپ سائن آؤٹ ہو گئے ہیں۔',
   'Could not sign out.': 'سائن آؤٹ نہیں ہو سکا۔',
   'Could not send the deletion request.': 'حذف کرنے کی درخواست نہیں بھیجی جا سکی۔',
