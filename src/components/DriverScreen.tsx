@@ -1013,12 +1013,7 @@ export default function DriverScreen() {
             </View>
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open payment methods and wallet"
-            onPress={() => router.push('/driver-payments')}
-            style={styles.paymentCard}
-          >
+          <View style={styles.paymentCard}>
             <View style={styles.paymentCardHeader}>
               <View style={styles.sectionIcon}>
                 <Ionicons name="cash-outline" size={18} color={COLORS.green} />
@@ -1032,9 +1027,29 @@ export default function DriverScreen() {
                     .join(', ') || 'Choose payment methods'}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
+              <Ionicons name="card-outline" size={20} color={COLORS.green} />
             </View>
-          </Pressable>
+            <View style={styles.paymentCardActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Manage payment methods"
+                onPress={() => router.push('/driver-payments')}
+                style={styles.paymentManageButton}
+              >
+                <Text style={styles.paymentManageText}>Payment methods</Text>
+                <Ionicons name="chevron-forward" size={15} color={COLORS.green} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Start wallet top-up"
+                onPress={() => router.push({ pathname: '/driver-payments', params: { action: 'top-up' } })}
+                style={styles.paymentTopUpButton}
+              >
+                <Ionicons name="add-circle-outline" size={16} color={COLORS.white} />
+                <Text style={styles.paymentTopUpText}>Top up</Text>
+              </Pressable>
+            </View>
+          </View>
         </>
       ) : null}
       {activeRide ? (
@@ -1646,8 +1661,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.line,
     backgroundColor: COLORS.white,
+    gap: 12,
   },
   paymentCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  paymentCardActions: { flexDirection: 'row', gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: COLORS.line },
+  paymentManageButton: { flex: 1, minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, backgroundColor: COLORS.white },
+  paymentManageText: { color: COLORS.green, fontSize: 10, fontWeight: '800' },
+  paymentTopUpButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 15, borderRadius: 10, backgroundColor: COLORS.green },
+  paymentTopUpText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
   onlineButton: {
     minHeight: 48,
     marginTop: 0,

@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { File as ExpoFile } from 'expo-file-system';
-import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -140,7 +140,9 @@ function formatDate(value: string) {
 
 export default function DriverPaymentsScreen() {
   const router = useRouter();
+  const { action } = useLocalSearchParams<{ action?: string }>();
   const { session } = useAuth();
+  const topUpActionHandled = useRef(false);
   const [data, setData] = useState<WalletData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -215,6 +217,14 @@ export default function DriverPaymentsScreen() {
   const topUpMethods = (data?.payment_methods ?? []).filter((method) =>
     !method.is_cash && method.payment_instructions.trim().length > 0);
   const hasPendingTopUp = data?.top_up_requests.some((request) => request.status === 'pending') ?? false;
+
+  useEffect(() => {
+    if (action !== 'top-up' || !data || topUpActionHandled.current) return;
+    topUpActionHandled.current = true;
+    setShowTopUp(true);
+    setTopUpMethodId((current) => current || data.payment_methods.find((method) =>
+      !method.is_cash && method.payment_instructions.trim().length > 0)?.id || '');
+  }, [action, data]);
 
   const openTopUp = () => {
     setShowTopUp(true);
@@ -391,15 +401,36 @@ export default function DriverPaymentsScreen() {
                             topUpMethodId === method.id && styles.topUpMethodSelected,
                           ]}
                         >
-                          <Ionicons
-                            name={topUpMethodId === method.id ? 'radio-button-on' : 'radio-button-off'}
-                            size={18}
-                            color={topUpMethodId === method.id ? COLORS.green : COLORS.muted}
-                          />
-                          <View style={styles.topUpMethodCopy}>
-                            <Text style={styles.topUpMethodName}>{method.name}</Text>
-                            <Text selectable style={styles.instructions}>{method.payment_instructions}</Text>
+                          <View style={styles.topUpMethodHeader}>
+                            <View style={[
+                              styles.topUpMethodIcon,
+                              topUpMethodId === method.id && styles.topUpMethodIconSelected,
+                            ]}>
+                              <Ionicons
+                                name="wallet-outline"
+                                size={18}
+                                color={topUpMethodId === method.id ? COLORS.green : COLORS.muted}
+                              />
+                            </View>
+                            <View style={styles.topUpMethodCopy}>
+                              <Text style={styles.topUpMethodName}>{method.name}</Text>
+                              <Text style={styles.topUpMethodSubtitle}>Payment account details</Text>
+                            </View>
+                            <View style={[
+                              styles.topUpMethodSelection,
+                              topUpMethodId === method.id && styles.topUpMethodSelectionActive,
+                            ]}>
+                              <Ionicons
+                                name={topUpMethodId === method.id ? 'checkmark' : 'ellipse-outline'}
+                                size={14}
+                                color={topUpMethodId === method.id ? COLORS.white : COLORS.muted}
+                              />
+                              {topUpMethodId === method.id ? (
+                                <Text style={styles.topUpMethodSelectionText}>Selected</Text>
+                              ) : null}
+                            </View>
                           </View>
+                          <Text selectable style={styles.instructions}>{method.payment_instructions}</Text>
                         </Pressable>
                       ))}
                       <Text style={styles.fieldLabel}>AMOUNT (PKR)</Text>
@@ -494,15 +525,19 @@ export default function DriverPaymentsScreen() {
                       accessibilityState={{ checked: selected, disabled: savingMethods }}
                       disabled={savingMethods}
                       onPress={() => toggleMethod(method.id)}
-                      style={styles.methodRow}
+                      style={[styles.methodRow, selected && styles.methodRowSelected]}
                     >
-                      <Ionicons
-                        name={selected ? 'checkbox' : 'square-outline'}
-                        size={19}
-                        color={selected ? COLORS.green : COLORS.muted}
-                      />
+                      <View style={[
+                        styles.methodCheck,
+                        selected && styles.methodCheckSelected,
+                      ]}>
+                        {selected ? <Ionicons name="checkmark" size={14} color={COLORS.white} /> : null}
+                      </View>
                       <View style={styles.methodCopy}>
                         <Text style={styles.methodName}>{method.name}</Text>
+                        <Text style={styles.methodSelectionHint}>
+                          {selected ? 'Accepted from riders' : 'Tap to accept from riders'}
+                        </Text>
                         {!method.is_cash ? (
                           method.payment_instructions.trim() ? (
                             <>
@@ -617,10 +652,17 @@ const styles = StyleSheet.create({
   copy: { color: COLORS.muted, fontSize: 10, lineHeight: 16 },
   warning: { color: COLORS.orange, fontSize: 11, lineHeight: 17 },
   fieldLabel: { marginTop: 2, color: COLORS.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
-  topUpMethod: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 10, borderWidth: 1, borderColor: COLORS.line, borderRadius: 11 },
-  topUpMethodSelected: { borderColor: COLORS.green, backgroundColor: '#F4FBF8' },
-  topUpMethodCopy: { flex: 1, gap: 4 },
-  topUpMethodName: { color: COLORS.ink, fontSize: 11, fontWeight: '800' },
+  topUpMethod: { gap: 10, padding: 12, borderWidth: 1, borderColor: COLORS.line, borderRadius: 13, backgroundColor: COLORS.white },
+  topUpMethodSelected: { borderColor: COLORS.green, backgroundColor: '#F4FBF8', shadowColor: COLORS.green, shadowOpacity: 0.1, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  topUpMethodHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  topUpMethodIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: COLORS.paper },
+  topUpMethodIconSelected: { backgroundColor: COLORS.lime },
+  topUpMethodCopy: { flex: 1, gap: 3 },
+  topUpMethodName: { color: COLORS.ink, fontSize: 12, fontWeight: '900' },
+  topUpMethodSubtitle: { color: COLORS.muted, fontSize: 9 },
+  topUpMethodSelection: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 7, borderRadius: 14, backgroundColor: COLORS.paper },
+  topUpMethodSelectionActive: { backgroundColor: COLORS.green },
+  topUpMethodSelectionText: { color: COLORS.white, fontSize: 8, fontWeight: '900' },
   instructions: { color: COLORS.muted, fontSize: 10, lineHeight: 15 },
   input: { minHeight: 43, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, color: COLORS.ink, fontSize: 11 },
   receiptCard: { alignItems: 'center', gap: 7, padding: 10, borderWidth: 1, borderColor: COLORS.line, borderRadius: 11, backgroundColor: '#F8FBFA' },
@@ -638,9 +680,13 @@ const styles = StyleSheet.create({
   retryText: { color: COLORS.green, fontSize: 11, fontWeight: '900' },
   inlineError: { color: COLORS.red, fontSize: 11, lineHeight: 16 },
   notice: { padding: 11, borderRadius: 10, color: COLORS.green, backgroundColor: COLORS.lime, fontSize: 11, lineHeight: 16 },
-  methodRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, paddingVertical: 8 },
-  methodCopy: { flex: 1, gap: 3 },
-  methodName: { color: COLORS.ink, fontSize: 11, fontWeight: '800' },
+  methodRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, backgroundColor: COLORS.white },
+  methodRowSelected: { borderColor: COLORS.green, backgroundColor: '#F4FBF8' },
+  methodCheck: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#A8B9B7', borderRadius: 7, backgroundColor: COLORS.white },
+  methodCheckSelected: { borderColor: COLORS.green, backgroundColor: COLORS.green },
+  methodCopy: { flex: 1, gap: 4 },
+  methodName: { color: COLORS.ink, fontSize: 12, fontWeight: '900' },
+  methodSelectionHint: { color: COLORS.green, fontSize: 9, fontWeight: '700' },
   methodDetailsLabel: { marginTop: 3, color: COLORS.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
   missingInstructions: { color: COLORS.orange, fontSize: 9, lineHeight: 14 },
   saveButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: COLORS.green },
