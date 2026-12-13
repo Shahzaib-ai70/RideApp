@@ -23,6 +23,7 @@ const COLORS = {
 type PaymentMethod = {
   id: string;
   name: string;
+  payment_instructions: string;
   is_active: boolean;
   is_cash: boolean;
 };
@@ -32,6 +33,7 @@ function isPaymentMethod(value: unknown): value is PaymentMethod {
     && value !== null
     && typeof (value as Record<string, unknown>).id === 'string'
     && typeof (value as Record<string, unknown>).name === 'string'
+    && typeof (value as Record<string, unknown>).payment_instructions === 'string'
     && typeof (value as Record<string, unknown>).is_active === 'boolean'
     && typeof (value as Record<string, unknown>).is_cash === 'boolean';
 }
@@ -39,6 +41,8 @@ function isPaymentMethod(value: unknown): value is PaymentMethod {
 export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () => void }) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [name, setName] = useState('');
+  const [paymentInstructions, setPaymentInstructions] = useState('');
+  const [instructionDrafts, setInstructionDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -54,7 +58,11 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
         || !(result as { payment_methods: unknown[] }).payment_methods.every(isPaymentMethod)) {
         throw new Error('The server returned invalid payment method settings.');
       }
-      setMethods((result as { payment_methods: PaymentMethod[] }).payment_methods);
+      const loadedMethods = (result as { payment_methods: PaymentMethod[] }).payment_methods;
+      setMethods(loadedMethods);
+      setInstructionDrafts(Object.fromEntries(
+        loadedMethods.map((method) => [method.id, method.payment_instructions]),
+      ));
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load payment methods.');
     } finally {
@@ -78,13 +86,37 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
     try {
       await adminApi('/api/admin/payment-methods', {
         method: 'POST',
-        body: JSON.stringify({ name: trimmedName }),
+        body: JSON.stringify({ name: trimmedName, payment_instructions: paymentInstructions.trim() }),
       });
       setName('');
+      setPaymentInstructions('');
       setNotice('Payment method added and made available to drivers.');
       await loadMethods();
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Could not add this payment method.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveInstructions = async (method: PaymentMethod) => {
+    const instructions = (instructionDrafts[method.id] ?? '').trim();
+    if (instructions.length > 500) {
+      setError('Payment instructions must be 500 characters or fewer.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await adminApi(`/api/admin/payment-methods/${method.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ payment_instructions: instructions }),
+      });
+      setNotice(`Payment instructions saved for ${method.name}.`);
+      await loadMethods();
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save payment instructions.');
     } finally {
       setSaving(false);
     }
@@ -132,7 +164,7 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Add a payment option</Text>
           <Text style={styles.copy}>
-            Drivers can choose which enabled methods they accept. This setting does not connect or process payments.
+            Drivers can select enabled methods they accept from riders. Wallet top-ups require transfer instructions and manual admin approval.
           </Text>
           <View style={styles.addRow}>
             <TextInput
@@ -153,6 +185,15 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
               {saving ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.addText}>Add</Text>}
             </Pressable>
           </View>
+          <TextInput
+            accessibilityLabel="Payment instructions for driver wallet top-ups"
+            maxLength={500}
+            multiline
+            onChangeText={setPaymentInstructions}
+            placeholder="Optional top-up instructions: account name, number, or transfer details"
+            style={styles.instructionsInput}
+            value={paymentInstructions}
+          />
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {notice ? <Text style={styles.notice}>{notice}</Text> : null}
         </View>
@@ -169,30 +210,57 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
             <Text style={styles.copy}>No payment methods are configured.</Text>
           ) : null}
           {methods.map((method) => (
-            <View key={method.id} style={styles.methodRow}>
-              <View style={styles.methodCopy}>
-                <Text style={styles.methodName}>{method.name}</Text>
-                <Text style={styles.methodStatus}>
-                  {method.is_cash ? 'Always available' : method.is_active ? 'Available to drivers' : 'Hidden from drivers'}
-                </Text>
-              </View>
-              {method.is_cash ? (
-                <View style={styles.alwaysBadge}>
-                  <Text style={styles.alwaysText}>Required</Text>
-                </View>
-              ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${method.is_active ? 'Disable' : 'Enable'} ${method.name}`}
-                  disabled={saving}
-                  onPress={() => void setMethodActive(method)}
-                  style={[styles.toggle, method.is_active ? styles.toggleActive : styles.toggleInactive]}
-                >
-                  <Text style={[styles.toggleText, method.is_active && styles.toggleTextActive]}>
-                    {method.is_active ? 'Enabled' : 'Disabled'}
+            <View key={method.id} style={styles.methodItem}>
+              <View style={styles.methodRow}>
+                <View style={styles.methodCopy}>
+                  <Text style={styles.methodName}>{method.name}</Text>
+                  <Text style={styles.methodStatus}>
+                    {method.is_cash ? 'Always available' : method.is_active ? 'Available to drivers' : 'Hidden from drivers'}
                   </Text>
-                </Pressable>
-              )}
+                </View>
+                {method.is_cash ? (
+                  <View style={styles.alwaysBadge}>
+                    <Text style={styles.alwaysText}>Required</Text>
+                  </View>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${method.is_active ? 'Disable' : 'Enable'} ${method.name}`}
+                    disabled={saving}
+                    onPress={() => void setMethodActive(method)}
+                    style={[styles.toggle, method.is_active ? styles.toggleActive : styles.toggleInactive]}
+                  >
+                    <Text style={[styles.toggleText, method.is_active && styles.toggleTextActive]}>
+                      {method.is_active ? 'Enabled' : 'Disabled'}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+              {!method.is_cash ? (
+                <>
+                  <Text style={styles.methodStatus}>Wallet top-up instructions shown to drivers</Text>
+                  <TextInput
+                    accessibilityLabel={`${method.name} wallet top-up instructions`}
+                    maxLength={500}
+                    multiline
+                    onChangeText={(text) => setInstructionDrafts((drafts) => ({
+                      ...drafts,
+                      [method.id]: text,
+                    }))}
+                    placeholder="Add the account details drivers should transfer to"
+                    style={styles.instructionsInput}
+                    value={instructionDrafts[method.id] ?? ''}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={saving}
+                    onPress={() => void saveInstructions(method)}
+                    style={[styles.saveInstructionsButton, saving && styles.disabled]}
+                  >
+                    <Text style={styles.saveInstructionsText}>Save instructions</Text>
+                  </Pressable>
+                </>
+              ) : null}
             </View>
           ))}
         </View>
@@ -217,6 +285,7 @@ const styles = StyleSheet.create({
   copy: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   input: { minHeight: 44, flex: 1, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, color: COLORS.ink, fontSize: 12 },
+  instructionsInput: { minHeight: 62, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, color: COLORS.ink, fontSize: 11, textAlignVertical: 'top' },
   addButton: { minHeight: 44, minWidth: 72, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10, backgroundColor: COLORS.green },
   addText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
   disabled: { opacity: 0.55 },
@@ -224,7 +293,8 @@ const styles = StyleSheet.create({
   notice: { color: COLORS.green, fontSize: 11, lineHeight: 16 },
   listHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   refreshText: { color: COLORS.green, fontSize: 11, fontWeight: '800' },
-  methodRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: COLORS.line },
+  methodRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  methodItem: { gap: 8, paddingVertical: 7, borderTopWidth: 1, borderTopColor: COLORS.line },
   methodCopy: { flex: 1, gap: 3 },
   methodName: { color: COLORS.ink, fontSize: 12, fontWeight: '800' },
   methodStatus: { color: COLORS.muted, fontSize: 10 },
@@ -235,4 +305,6 @@ const styles = StyleSheet.create({
   toggleInactive: { backgroundColor: COLORS.paper },
   toggleText: { color: COLORS.muted, fontSize: 9, fontWeight: '800' },
   toggleTextActive: { color: COLORS.green },
+  saveInstructionsButton: { alignSelf: 'flex-start', paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8, backgroundColor: COLORS.lime },
+  saveInstructionsText: { color: COLORS.green, fontSize: 10, fontWeight: '900' },
 });

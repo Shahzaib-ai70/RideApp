@@ -88,7 +88,7 @@ sudo systemctl enable --now sawaari-api
 sudo systemctl status sawaari-api
 ```
 
-The service also runs the idempotent schema migration at startup. PostgreSQL stores account password hashes, one-time email verification tokens, sessions, rides, driver presence, cash-collection confirmations, and review state. Identity documents are outside the web root, limited to 10 MB per file, and accessible only through short-lived admin links.
+The service also runs the idempotent schema migration at startup. PostgreSQL stores account password hashes, one-time email verification tokens, sessions, rides, driver presence, cash-collection confirmations, driver-selected payment methods, and wallet top-up requests. Driver wallet top-ups are manual: configure payment instructions in the admin panel, verify the transfer externally, and approve the request before the wallet is credited. Ride-fare totals are displayed separately and are not added to the wallet balance. Identity documents are outside the web root, limited to 10 MB per file, and accessible only through short-lived admin links.
 
 ### 4. Configure Nginx and HTTPS
 

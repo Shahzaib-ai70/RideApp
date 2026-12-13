@@ -95,10 +95,15 @@ create index if not exists driver_presence_online_idx
 create table if not exists payment_methods (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 2 and 40),
+  payment_instructions text not null default '' check (char_length(payment_instructions) <= 500),
   is_active boolean not null default true,
   is_cash boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+alter table payment_methods
+  add column if not exists payment_instructions text not null default ''
+  check (char_length(payment_instructions) <= 500);
 
 create unique index if not exists payment_methods_name_lower_idx
   on payment_methods (lower(name));
@@ -115,6 +120,35 @@ create table if not exists driver_payment_methods (
   created_at timestamptz not null default now(),
   primary key (user_id, payment_method_id)
 );
+
+create table if not exists driver_wallets (
+  user_id uuid primary key references app_users(id) on delete cascade,
+  balance_pkr bigint not null default 0 check (balance_pkr >= 0),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists wallet_top_up_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references app_users(id) on delete cascade,
+  payment_method_id uuid not null references payment_methods(id) on delete restrict,
+  amount_pkr integer not null check (amount_pkr between 1 and 1000000),
+  transaction_reference text not null check (char_length(transaction_reference) between 3 and 120),
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected')),
+  created_at timestamptz not null default now(),
+  reviewed_at timestamptz,
+  reviewed_by text
+);
+
+create index if not exists wallet_top_up_requests_user_idx
+  on wallet_top_up_requests (user_id, created_at desc);
+create index if not exists wallet_top_up_requests_review_idx
+  on wallet_top_up_requests (status, created_at asc);
+create unique index if not exists wallet_top_up_requests_one_pending_user_idx
+  on wallet_top_up_requests (user_id) where status='pending';
+create unique index if not exists wallet_top_up_requests_approved_reference_idx
+  on wallet_top_up_requests (payment_method_id, lower(transaction_reference))
+  where status='approved';
 
 create table if not exists ride_requests (
   id uuid primary key default gen_random_uuid(),

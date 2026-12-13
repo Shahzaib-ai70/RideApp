@@ -165,6 +165,7 @@ export default function AdminDashboard({
   onOpenReports,
   onOpenSupport,
   onOpenPaymentMethods,
+  onOpenWalletTopUps,
   onOpenUsers,
 }: {
   onClose: () => void;
@@ -172,6 +173,7 @@ export default function AdminDashboard({
   onOpenReports: () => void;
   onOpenSupport: () => void;
   onOpenPaymentMethods: () => void;
+  onOpenWalletTopUps: () => void;
   onOpenUsers: (search?: string) => void;
 }) {
   const [summary, setSummary] = useState<Summary>(EMPTY_SUMMARY);
@@ -523,6 +525,16 @@ export default function AdminDashboard({
           <View style={styles.reviewCopy}>
             <Text style={styles.reviewButtonText}>Driver payment methods</Text>
             <Text style={styles.reviewSubtitle}>Manage options drivers can select</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onOpenWalletTopUps} style={styles.supportButton}>
+          <View style={styles.supportIcon}>
+            <Ionicons name="wallet-outline" size={20} color={COLORS.green} />
+          </View>
+          <View style={styles.reviewCopy}>
+            <Text style={styles.reviewButtonText}>Wallet top-up review</Text>
+            <Text style={styles.reviewSubtitle}>Verify transfers before crediting driver wallets</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
         </Pressable>

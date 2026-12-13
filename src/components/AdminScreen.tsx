@@ -14,6 +14,7 @@ import AdminUserConsole from './AdminUserConsole';
 import AdminReportConsole from './AdminReportConsole';
 import AdminSupportConsole from './AdminSupportConsole';
 import AdminPaymentMethodsConsole from './AdminPaymentMethodsConsole';
+import AdminWalletTopUpsConsole from './AdminWalletTopUpsConsole';
 import { adminApi } from '../lib/adminApi';
 import { withTimeout } from '../lib/withTimeout';
 
@@ -38,6 +39,7 @@ export default function AdminScreen() {
   const [showReports, setShowReports] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
   const [showPaymentMethods, setShowPaymentMethods] = useState(false);
+  const [showWalletTopUps, setShowWalletTopUps] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -229,6 +231,9 @@ export default function AdminScreen() {
   if (showPaymentMethods) {
     return <AdminPaymentMethodsConsole onClose={() => setShowPaymentMethods(false)} />;
   }
+  if (showWalletTopUps) {
+    return <AdminWalletTopUpsConsole onClose={() => setShowWalletTopUps(false)} />;
+  }
 
   return (
     <AdminDashboard
@@ -239,6 +244,7 @@ export default function AdminScreen() {
       onOpenReports={() => setShowReports(true)}
       onOpenSupport={() => setShowSupport(true)}
       onOpenPaymentMethods={() => setShowPaymentMethods(true)}
+      onOpenWalletTopUps={() => setShowWalletTopUps(true)}
       onOpenUsers={(search = '') => {
         setUserSearch(search);
         setShowUsers(true);

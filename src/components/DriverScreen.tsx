@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -219,6 +220,7 @@ function isDriverDashboard(value: unknown): value is DriverDashboard {
 }
 
 export default function DriverScreen() {
+  const router = useRouter();
   const { configured, loading: authLoading, session } = useAuth();
   const { language } = useLanguage();
   const { notify, confirm } = useInAppNotice();
@@ -250,11 +252,7 @@ export default function DriverScreen() {
   const [dashboard, setDashboard] = useState<DriverDashboard | null>(null);
   const [dashboardError, setDashboardError] = useState('');
   const [dashboardLoading, setDashboardLoading] = useState(true);
-  const [paymentMethodsExpanded, setPaymentMethodsExpanded] = useState(false);
   const [selectedPaymentMethodIds, setSelectedPaymentMethodIds] = useState<string[]>([]);
-  const [savingPaymentMethods, setSavingPaymentMethods] = useState(false);
-  const [paymentMethodsError, setPaymentMethodsError] = useState('');
-  const [paymentMethodsNotice, setPaymentMethodsNotice] = useState('');
   const [driverPage, setDriverPage] = useState<DriverPage>('dashboard');
   const [rideChatVisible, setRideChatVisible] = useState(false);
   const [lastPoint, setLastPoint] = useState<MapPoint | null>(null);
@@ -277,7 +275,6 @@ export default function DriverScreen() {
     if (!session) {
       setDashboard(null);
       setSelectedPaymentMethodIds([]);
-      setPaymentMethodsExpanded(false);
       setDashboardLoading(false);
       return;
     }
@@ -303,48 +300,6 @@ export default function DriverScreen() {
       setDashboardLoading(false);
     }
   }, [session]);
-
-  const togglePaymentMethod = (methodId: string) => {
-    setSelectedPaymentMethodIds((current) => current.includes(methodId)
-      ? current.filter((id) => id !== methodId)
-      : [...current, methodId]);
-    setPaymentMethodsError('');
-    setPaymentMethodsNotice('');
-  };
-
-  const savePaymentMethods = async () => {
-    if (!selectedPaymentMethodIds.length) {
-      setPaymentMethodsError('Select at least one payment method.');
-      return;
-    }
-    setSavingPaymentMethods(true);
-    setPaymentMethodsError('');
-    setPaymentMethodsNotice('');
-    try {
-      const result = await apiRequest<{ selected_payment_method_ids: string[] }>(
-        '/driver/payment-methods',
-        {
-          method: 'POST',
-          body: JSON.stringify({ method_ids: selectedPaymentMethodIds }),
-        },
-      );
-      if (!Array.isArray(result.selected_payment_method_ids)
-        || !result.selected_payment_method_ids.every((id) => typeof id === 'string')) {
-        throw new Error('The server returned invalid saved payment methods.');
-      }
-      setSelectedPaymentMethodIds(result.selected_payment_method_ids);
-      setDashboard((current) => current
-        ? { ...current, selected_payment_method_ids: result.selected_payment_method_ids }
-        : current);
-      setPaymentMethodsNotice('Your accepted payment methods have been saved.');
-    } catch (saveError: unknown) {
-      setPaymentMethodsError(saveError instanceof Error
-        ? saveError.message
-        : 'Could not save your payment methods.');
-    } finally {
-      setSavingPaymentMethods(false);
-    }
-  };
 
   const refreshApplication = useCallback(async () => {
     const loadVersion = ++applicationLoadVersion.current;
@@ -1058,13 +1013,13 @@ export default function DriverScreen() {
             </View>
           </View>
 
-          <View style={styles.paymentCard}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: paymentMethodsExpanded }}
-              onPress={() => setPaymentMethodsExpanded((expanded) => !expanded)}
-              style={styles.paymentCardHeader}
-            >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open payment methods and wallet"
+            onPress={() => router.push('/driver-payments')}
+            style={styles.paymentCard}
+          >
+            <View style={styles.paymentCardHeader}>
               <View style={styles.sectionIcon}>
                 <Ionicons name="cash-outline" size={18} color={COLORS.green} />
               </View>
@@ -1077,55 +1032,9 @@ export default function DriverScreen() {
                     .join(', ') || 'Choose payment methods'}
                 </Text>
               </View>
-              <Ionicons
-                name={paymentMethodsExpanded ? 'chevron-up' : 'chevron-down'}
-                size={18}
-                color={COLORS.green}
-              />
-            </Pressable>
-            {paymentMethodsExpanded ? (
-              <View style={styles.paymentOptions}>
-                <Text style={styles.smallNote}>
-                  Select the payment methods you accept. Payment processing is not connected in the app.
-                </Text>
-                {dashboard.payment_methods.map((method) => {
-                  const selected = selectedPaymentMethodIds.includes(method.id);
-                  return (
-                    <Pressable
-                      key={method.id}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected, disabled: savingPaymentMethods }}
-                      disabled={savingPaymentMethods}
-                      onPress={() => togglePaymentMethod(method.id)}
-                      style={styles.paymentOption}
-                    >
-                      <Ionicons
-                        name={selected ? 'checkbox' : 'square-outline'}
-                        size={19}
-                        color={selected ? COLORS.green : COLORS.muted}
-                      />
-                      <Text style={styles.paymentOptionText}>{method.name}</Text>
-                    </Pressable>
-                  );
-                })}
-                {paymentMethodsError ? <Text style={styles.errorText}>{paymentMethodsError}</Text> : null}
-                {paymentMethodsNotice ? <Text style={styles.paymentMethodsNotice}>{paymentMethodsNotice}</Text> : null}
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={savingPaymentMethods || !selectedPaymentMethodIds.length}
-                  onPress={() => void savePaymentMethods()}
-                  style={[
-                    styles.savePaymentMethodsButton,
-                    (savingPaymentMethods || !selectedPaymentMethodIds.length) && styles.disabledPaymentMethodsButton,
-                  ]}
-                >
-                  {savingPaymentMethods
-                    ? <ActivityIndicator color={COLORS.white} />
-                    : <Text style={styles.savePaymentMethodsText}>Save payment methods</Text>}
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
+              <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
+            </View>
+          </Pressable>
         </>
       ) : null}
       {activeRide ? (
@@ -1739,13 +1648,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
   },
   paymentCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  paymentOptions: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: COLORS.line, gap: 8 },
-  paymentOption: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 3 },
-  paymentOptionText: { color: COLORS.ink, fontSize: 12, fontWeight: '700' },
-  savePaymentMethodsButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', marginTop: 2, borderRadius: 10, backgroundColor: COLORS.green },
-  savePaymentMethodsText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
-  disabledPaymentMethodsButton: { opacity: 0.55 },
-  paymentMethodsNotice: { color: COLORS.green, fontSize: 11, lineHeight: 16 },
   onlineButton: {
     minHeight: 48,
     marginTop: 0,

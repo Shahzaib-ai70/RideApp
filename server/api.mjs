@@ -1210,7 +1210,7 @@ async function route(request, response, url) {
     }
     if (method === 'GET' && pathname === '/api/admin/payment-methods') {
       const methods = await pool.query(
-        `select id, name, is_active, is_cash
+        `select id, name, payment_instructions, is_active, is_cash
          from payment_methods
          order by is_cash desc, lower(name), id`,
       );
@@ -1220,15 +1220,22 @@ async function route(request, response, url) {
     if (method === 'POST' && pathname === '/api/admin/payment-methods') {
       const body = await readJson(request);
       const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const paymentInstructions = typeof body.payment_instructions === 'string'
+        ? body.payment_instructions.trim()
+        : '';
       if (name.length < 2 || name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)) {
         throw fail('Enter a payment method name between 2 and 40 characters.');
       }
+      if (paymentInstructions.length > 500
+        || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(paymentInstructions)) {
+        throw fail('Enter payment instructions of 500 characters or fewer without control characters.');
+      }
       const result = await pool.query(
-        `insert into payment_methods (name)
-         values ($1)
+        `insert into payment_methods (name, payment_instructions)
+         values ($1, $2)
          on conflict (lower(name)) do nothing
-         returning id, name, is_active, is_cash`,
-        [name],
+         returning id, name, payment_instructions, is_active, is_cash`,
+        [name, paymentInstructions],
       );
       if (!result.rowCount) throw fail('That payment method already exists.', 409);
       sendJson(response, 201, { payment_method: result.rows[0] });
@@ -1239,14 +1246,31 @@ async function route(request, response, url) {
     );
     if (method === 'PATCH' && paymentMethodMatch) {
       const body = await readJson(request);
-      if (typeof body.is_active !== 'boolean') throw fail('Choose whether this payment method is active.');
-      const result = await pool.query(
-        `update payment_methods
-         set is_active=$2
-         where id=$1 and is_cash=false
-         returning id, name, is_active, is_cash`,
-        [paymentMethodMatch[1], body.is_active],
-      );
+      let result;
+      if (typeof body.is_active === 'boolean') {
+        result = await pool.query(
+          `update payment_methods
+           set is_active=$2
+           where id=$1 and is_cash=false
+           returning id, name, payment_instructions, is_active, is_cash`,
+          [paymentMethodMatch[1], body.is_active],
+        );
+      } else if (typeof body.payment_instructions === 'string') {
+        const paymentInstructions = body.payment_instructions.trim();
+        if (paymentInstructions.length > 500
+          || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(paymentInstructions)) {
+          throw fail('Enter payment instructions of 500 characters or fewer without control characters.');
+        }
+        result = await pool.query(
+          `update payment_methods
+           set payment_instructions=$2
+           where id=$1
+           returning id, name, payment_instructions, is_active, is_cash`,
+          [paymentMethodMatch[1], paymentInstructions],
+        );
+      } else {
+        throw fail('Provide a valid payment method update.');
+      }
       if (!result.rowCount) {
         const existing = await pool.query(
           'select is_cash from payment_methods where id=$1',
@@ -1258,6 +1282,93 @@ async function route(request, response, url) {
         throw fail('Payment method not found.', 404);
       }
       sendJson(response, 200, { payment_method: result.rows[0] });
+      return;
+    }
+    if (method === 'GET' && pathname === '/api/admin/wallet-top-ups') {
+      const requestedLimit = Number(url.searchParams.get('limit') ?? 50);
+      const requestedOffset = Number(url.searchParams.get('offset') ?? 0);
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100
+        || !Number.isSafeInteger(requestedOffset) || requestedOffset < 0) {
+        throw fail('Invalid top-up request page.');
+      }
+      const [requests, pendingCount, totalCount] = await Promise.all([
+        pool.query(
+          `select topup.id, topup.user_id, users.display_name, users.email,
+                  topup.amount_pkr, topup.transaction_reference, topup.status,
+                  topup.created_at, topup.reviewed_at, topup.reviewed_by,
+                  methods.name as payment_method
+           from wallet_top_up_requests topup
+           join app_users users on users.id=topup.user_id
+           join payment_methods methods on methods.id=topup.payment_method_id
+           order by topup.created_at desc, topup.id desc
+           limit $1 offset $2`,
+          [requestedLimit, requestedOffset],
+        ),
+        pool.query(
+          `select count(*)::int as count
+           from wallet_top_up_requests
+           where status='pending'`,
+        ),
+        pool.query('select count(*)::int as count from wallet_top_up_requests'),
+      ]);
+      sendJson(response, 200, {
+        requests: requests.rows,
+        pending_count: pendingCount.rows[0].count,
+        total_count: totalCount.rows[0].count,
+      });
+      return;
+    }
+    const topUpReviewMatch = pathname.match(
+      /^\/api\/admin\/wallet-top-ups\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/review$/i,
+    );
+    if (method === 'POST' && topUpReviewMatch) {
+      const body = await readJson(request);
+      if (body.decision !== 'approved' && body.decision !== 'rejected') {
+        throw fail('Choose approve or reject for this top-up request.');
+      }
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        const requestRow = await client.query(
+          `select id, user_id, amount_pkr, status
+           from wallet_top_up_requests
+           where id=$1
+           for update`,
+          [topUpReviewMatch[1]],
+        );
+        if (!requestRow.rowCount) throw fail('Top-up request not found.', 404);
+        if (requestRow.rows[0].status !== 'pending') {
+          throw fail('This top-up request has already been reviewed.', 409);
+        }
+        const updated = await client.query(
+          `update wallet_top_up_requests
+           set status=$2, reviewed_at=now(), reviewed_by=$3
+           where id=$1 and status='pending'
+           returning id, user_id, amount_pkr, status, reviewed_at, reviewed_by`,
+          [topUpReviewMatch[1], body.decision, config.adminUsername],
+        );
+        if (body.decision === 'approved') {
+          await client.query(
+            `insert into driver_wallets (user_id, balance_pkr, updated_at)
+             values ($1, $2, now())
+             on conflict (user_id) do update
+             set balance_pkr=driver_wallets.balance_pkr + excluded.balance_pkr,
+                 updated_at=now()`,
+            [updated.rows[0].user_id, updated.rows[0].amount_pkr],
+          );
+        }
+        await client.query('commit');
+        sendJson(response, 200, { top_up_request: updated.rows[0] });
+      } catch (error) {
+        await client.query('rollback');
+        if (error?.code === '23505'
+          && error?.constraint === 'wallet_top_up_requests_approved_reference_idx') {
+          throw fail('This transaction reference has already been approved.', 409);
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
       return;
     }
     if (method === 'GET' && pathname === '/api/admin/users') {
@@ -1971,6 +2082,143 @@ async function route(request, response, url) {
       client.release();
     }
     sendJson(response, 200, { selected_payment_method_ids: selectedIds });
+    return;
+  }
+
+  if (method === 'GET' && pathname === '/api/driver/wallet') {
+    const user = await requireUser(request);
+    const approvedApplication = await pool.query(
+      `select id from driver_applications
+       where user_id=$1 and status='approved'`,
+      [user.id],
+    );
+    if (!approvedApplication.rowCount) throw fail('An approved driver account is required to use the wallet.', 403);
+    const [wallet, earnings, methods, topUps] = await Promise.all([
+      pool.query(
+        `select coalesce(
+           (select balance_pkr from driver_wallets where user_id=$1),
+           0
+         )::text as balance_pkr`,
+        [user.id],
+      ),
+      pool.query(
+        `select
+           coalesce(sum(offered_fare) filter (where status='completed'), 0)::text as total_earnings_pkr,
+           coalesce(sum(offered_fare) filter (
+             where status='completed'
+               and updated_at >= (date_trunc('day', now() at time zone 'Asia/Karachi') at time zone 'Asia/Karachi')
+               and updated_at < ((date_trunc('day', now() at time zone 'Asia/Karachi') + interval '1 day') at time zone 'Asia/Karachi')
+           ), 0)::text as today_earnings_pkr
+         from ride_requests
+         where driver_id=$1`,
+        [user.id],
+      ),
+      pool.query(
+        `select methods.id, methods.name, methods.is_cash,
+                methods.payment_instructions,
+                exists (
+                  select 1 from driver_payment_methods selected
+                  where selected.user_id=$1 and selected.payment_method_id=methods.id
+                ) as selected
+         from payment_methods methods
+         where methods.is_active=true
+         order by methods.is_cash desc, lower(methods.name), methods.id`,
+        [user.id],
+      ),
+      pool.query(
+        `select topup.id, topup.amount_pkr, topup.transaction_reference,
+                topup.status, topup.created_at, topup.reviewed_at,
+                methods.name as payment_method
+         from wallet_top_up_requests topup
+         join payment_methods methods on methods.id=topup.payment_method_id
+         where topup.user_id=$1
+         order by topup.created_at desc
+         limit 20`,
+        [user.id],
+      ),
+    ]);
+    sendJson(response, 200, {
+      balance_pkr: wallet.rows[0].balance_pkr,
+      earnings: earnings.rows[0],
+      payment_methods: methods.rows,
+      selected_payment_method_ids: methods.rows
+        .filter((method) => method.selected)
+        .map((method) => method.id),
+      top_up_requests: topUps.rows,
+    });
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/api/driver/wallet/top-ups') {
+    const user = await requireUser(request);
+    const body = await readJson(request);
+    const paymentMethodId = typeof body.payment_method_id === 'string'
+      ? body.payment_method_id
+      : '';
+    const amount = body.amount_pkr;
+    const reference = typeof body.transaction_reference === 'string'
+      ? body.transaction_reference.trim()
+      : '';
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentMethodId)
+      || !Number.isSafeInteger(amount) || amount < 1 || amount > 1000000
+      || reference.length < 3 || reference.length > 120
+      || /[\u0000-\u001f\u007f]/.test(reference)) {
+      throw fail('Enter a valid payment method, amount (PKR 1–1,000,000), and transaction reference.');
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('select id from app_users where id=$1 for update', [user.id]);
+      const approvedApplication = await client.query(
+        `select id from driver_applications
+         where user_id=$1 and status='approved'
+         for share`,
+        [user.id],
+      );
+      if (!approvedApplication.rowCount) {
+        throw fail('An approved driver account is required to use the wallet.', 403);
+      }
+      const methodRow = await client.query(
+        `select id
+         from payment_methods
+         where id=$1 and is_active=true and is_cash=false
+           and char_length(btrim(payment_instructions)) > 0
+         for share`,
+        [paymentMethodId],
+      );
+      if (!methodRow.rowCount) {
+        throw fail('This top-up method is unavailable or has no payment instructions.', 409);
+      }
+      const existingRequest = await client.query(
+        `select id from wallet_top_up_requests
+         where user_id=$1 and status='pending'`,
+        [user.id],
+      );
+      if (existingRequest.rowCount) throw fail('You already have a top-up request awaiting review.', 409);
+      const recentRequests = await client.query(
+        `select count(*)::int as count
+         from wallet_top_up_requests
+         where user_id=$1 and created_at > now() - interval '1 hour'`,
+        [user.id],
+      );
+      if (recentRequests.rows[0].count >= 5) {
+        throw fail('You have submitted several top-up requests recently. Try again later.', 429);
+      }
+      const created = await client.query(
+        `insert into wallet_top_up_requests
+           (user_id, payment_method_id, amount_pkr, transaction_reference)
+         values ($1, $2, $3, $4)
+         returning id, amount_pkr, transaction_reference, status, created_at`,
+        [user.id, paymentMethodId, amount, reference],
+      );
+      await client.query('commit');
+      sendJson(response, 201, { top_up_request: created.rows[0] });
+    } catch (error) {
+      await client.query('rollback');
+      throw error;
+    } finally {
+      client.release();
+    }
     return;
   }
 
