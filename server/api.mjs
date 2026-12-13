@@ -1226,9 +1226,9 @@ async function route(request, response, url) {
       if (name.length < 2 || name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)) {
         throw fail('Enter a payment method name between 2 and 40 characters.');
       }
-      if (paymentInstructions.length > 500
+      if (paymentInstructions.length < 3 || paymentInstructions.length > 500
         || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(paymentInstructions)) {
-        throw fail('Enter payment instructions of 500 characters or fewer without control characters.');
+        throw fail('Enter payment details between 3 and 500 characters. Line breaks are allowed.');
       }
       const result = await pool.query(
         `insert into payment_methods (name, payment_instructions)

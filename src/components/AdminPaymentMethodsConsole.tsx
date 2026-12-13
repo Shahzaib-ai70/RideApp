@@ -56,15 +56,18 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
       if (typeof result !== 'object' || result === null
         || !Array.isArray((result as Record<string, unknown>).payment_methods)
         || !(result as { payment_methods: unknown[] }).payment_methods.every(isPaymentMethod)) {
-        throw new Error('The server returned invalid payment method settings.');
+        throw new Error('The server returned incomplete payment method details. Confirm the VPS API is updated, then refresh.');
       }
       const loadedMethods = (result as { payment_methods: PaymentMethod[] }).payment_methods;
       setMethods(loadedMethods);
       setInstructionDrafts(Object.fromEntries(
         loadedMethods.map((method) => [method.id, method.payment_instructions]),
       ));
+      return true;
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load payment methods.');
+      setNotice('');
+      return false;
     } finally {
       setLoading(false);
     }
@@ -80,18 +83,27 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
       setError('Enter a payment method name between 2 and 40 characters.');
       return;
     }
+    const instructions = paymentInstructions.trim();
+    if (instructions.length < 3 || instructions.length > 500) {
+      setError('Enter payment details between 3 and 500 characters.');
+      return;
+    }
     setSaving(true);
     setError('');
     setNotice('');
     try {
       await adminApi('/api/admin/payment-methods', {
         method: 'POST',
-        body: JSON.stringify({ name: trimmedName, payment_instructions: paymentInstructions.trim() }),
+        body: JSON.stringify({ name: trimmedName, payment_instructions: instructions }),
       });
       setName('');
       setPaymentInstructions('');
-      setNotice('Payment method added and made available to drivers.');
-      await loadMethods();
+      const refreshed = await loadMethods();
+      if (refreshed) {
+        setNotice('Payment method added with driver-visible details and wallet top-up instructions.');
+      } else {
+        setError((current) => `Payment method was saved, but the list could not refresh. ${current}`);
+      }
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Could not add this payment method.');
     } finally {
@@ -164,7 +176,7 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Add a payment option</Text>
           <Text style={styles.copy}>
-            Drivers can select enabled methods they accept from riders. Wallet top-ups require transfer instructions and manual admin approval.
+            Drivers see these details under each payment method. The same details are used for wallet top-ups, which are credited only after admin approval.
           </Text>
           <View style={styles.addRow}>
             <TextInput
@@ -178,19 +190,23 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
             />
             <Pressable
               accessibilityRole="button"
-              disabled={saving || name.trim().length < 2}
+              disabled={saving || name.trim().length < 2 || paymentInstructions.trim().length < 3}
               onPress={() => void addMethod()}
-              style={[styles.addButton, (saving || name.trim().length < 2) && styles.disabled]}
+              style={[
+                styles.addButton,
+                (saving || name.trim().length < 2 || paymentInstructions.trim().length < 3) && styles.disabled,
+              ]}
             >
               {saving ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.addText}>Add</Text>}
             </Pressable>
           </View>
+          <Text style={styles.fieldLabel}>PAYMENT DETAILS (SHOWN TO DRIVERS)</Text>
           <TextInput
-            accessibilityLabel="Payment instructions for driver wallet top-ups"
+            accessibilityLabel="Payment details shown to drivers and used for wallet top-ups"
             maxLength={500}
             multiline
             onChangeText={setPaymentInstructions}
-            placeholder="Optional top-up instructions: account name, number, or transfer details"
+            placeholder={'Account name: ...\nAccount number / phone / IBAN: ...\nInstructions: ...'}
             style={styles.instructionsInput}
             value={paymentInstructions}
           />
@@ -238,16 +254,16 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
               </View>
               {!method.is_cash ? (
                 <>
-                  <Text style={styles.methodStatus}>Wallet top-up instructions shown to drivers</Text>
+                  <Text style={styles.methodStatus}>Shown to drivers and used for wallet top-ups</Text>
                   <TextInput
-                    accessibilityLabel={`${method.name} wallet top-up instructions`}
+                    accessibilityLabel={`${method.name} payment details for drivers and wallet top-ups`}
                     maxLength={500}
                     multiline
                     onChangeText={(text) => setInstructionDrafts((drafts) => ({
                       ...drafts,
                       [method.id]: text,
                     }))}
-                    placeholder="Add the account details drivers should transfer to"
+                    placeholder={'Account name: ...\nAccount number / phone / IBAN: ...\nInstructions: ...'}
                     style={styles.instructionsInput}
                     value={instructionDrafts[method.id] ?? ''}
                   />
@@ -283,6 +299,7 @@ const styles = StyleSheet.create({
   card: { padding: 16, borderWidth: 1, borderColor: COLORS.line, borderRadius: 16, backgroundColor: COLORS.white, gap: 12 },
   cardTitle: { color: COLORS.ink, fontSize: 15, fontWeight: '900' },
   copy: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
+  fieldLabel: { color: COLORS.muted, fontSize: 9, fontWeight: '900', letterSpacing: 0.7 },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   input: { minHeight: 44, flex: 1, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, color: COLORS.ink, fontSize: 12 },
   instructionsInput: { minHeight: 62, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, color: COLORS.ink, fontSize: 11, textAlignVertical: 'top' },

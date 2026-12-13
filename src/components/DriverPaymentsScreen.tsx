@@ -387,6 +387,18 @@ export default function DriverPaymentsScreen() {
                       />
                       <View style={styles.methodCopy}>
                         <Text style={styles.methodName}>{method.name}</Text>
+                        {!method.is_cash ? (
+                          method.payment_instructions.trim() ? (
+                            <>
+                              <Text style={styles.methodDetailsLabel}>PAYMENT DETAILS</Text>
+                              <Text selectable style={styles.instructions}>{method.payment_instructions}</Text>
+                            </>
+                          ) : (
+                            <Text style={styles.missingInstructions}>
+                              Payment details have not been added by admin yet.
+                            </Text>
+                          )
+                        ) : null}
                       </View>
                     </Pressable>
                   );
@@ -502,6 +514,8 @@ const styles = StyleSheet.create({
   methodRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, paddingVertical: 8 },
   methodCopy: { flex: 1, gap: 3 },
   methodName: { color: COLORS.ink, fontSize: 11, fontWeight: '800' },
+  methodDetailsLabel: { marginTop: 3, color: COLORS.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
+  missingInstructions: { color: COLORS.orange, fontSize: 9, lineHeight: 14 },
   saveButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: COLORS.green },
   saveButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
   historyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 9, borderTopWidth: 1, borderTopColor: COLORS.line },
