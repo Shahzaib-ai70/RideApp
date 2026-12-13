@@ -132,13 +132,22 @@ create table if not exists wallet_top_up_requests (
   user_id uuid not null references app_users(id) on delete cascade,
   payment_method_id uuid not null references payment_methods(id) on delete restrict,
   amount_pkr integer not null check (amount_pkr between 1 and 1000000),
-  transaction_reference text not null check (char_length(transaction_reference) between 3 and 120),
+  transaction_reference text check (
+    transaction_reference is null
+    or char_length(transaction_reference) between 3 and 120
+  ),
+  receipt_path text,
   status text not null default 'pending'
     check (status in ('pending', 'approved', 'rejected')),
   created_at timestamptz not null default now(),
   reviewed_at timestamptz,
   reviewed_by text
 );
+
+alter table wallet_top_up_requests
+ alter column transaction_reference drop not null;
+alter table wallet_top_up_requests
+ add column if not exists receipt_path text;
 
 create index if not exists wallet_top_up_requests_user_idx
   on wallet_top_up_requests (user_id, created_at desc);

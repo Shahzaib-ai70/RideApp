@@ -92,18 +92,24 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
     setError('');
     setNotice('');
     try {
-      await adminApi('/api/admin/payment-methods', {
+      const result: unknown = await adminApi<unknown>('/api/admin/payment-methods', {
         method: 'POST',
         body: JSON.stringify({ name: trimmedName, payment_instructions: instructions }),
       });
+      if (typeof result !== 'object' || result === null
+        || !('payment_method' in result)
+        || !isPaymentMethod(result.payment_method)) {
+        throw new Error('The server did not confirm the new payment method. Refresh and verify before continuing.');
+      }
+      const savedMethod = result.payment_method;
+      setMethods((current) => [...current, savedMethod]);
+      setInstructionDrafts((current) => ({
+        ...current,
+        [savedMethod.id]: savedMethod.payment_instructions,
+      }));
       setName('');
       setPaymentInstructions('');
-      const refreshed = await loadMethods();
-      if (refreshed) {
-        setNotice('Payment method added with driver-visible details and wallet top-up instructions.');
-      } else {
-        setError((current) => `Payment method was saved, but the list could not refresh. ${current}`);
-      }
+      setNotice('Payment method added with driver-visible details and wallet top-up instructions.');
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Could not add this payment method.');
     } finally {
@@ -121,12 +127,22 @@ export default function AdminPaymentMethodsConsole({ onClose }: { onClose: () =>
     setError('');
     setNotice('');
     try {
-      await adminApi(`/api/admin/payment-methods/${method.id}`, {
+      const result: unknown = await adminApi<unknown>(`/api/admin/payment-methods/${method.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ payment_instructions: instructions }),
       });
+      if (typeof result !== 'object' || result === null
+        || !('payment_method' in result)
+        || !isPaymentMethod(result.payment_method)) {
+        throw new Error('The server did not confirm the saved payment details. Refresh and verify before continuing.');
+      }
+      const savedMethod = result.payment_method;
+      setMethods((current) => current.map((item) => item.id === savedMethod.id ? savedMethod : item));
+      setInstructionDrafts((current) => ({
+        ...current,
+        [savedMethod.id]: savedMethod.payment_instructions,
+      }));
       setNotice(`Payment instructions saved for ${method.name}.`);
-      await loadMethods();
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Could not save payment instructions.');
     } finally {

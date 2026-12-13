@@ -1,8 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
+import { File as ExpoFile } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -10,6 +14,7 @@ import {
 import { Pressable, Text, TextInput } from './AppText';
 import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
+import { createNativeFilePart, type NativeFilePart } from './driver-upload';
 
 const COLORS = {
   ink: '#12273A',
@@ -34,12 +39,47 @@ type WalletPaymentMethod = {
 type WalletTopUpRequest = {
   id: string;
   amount_pkr: number;
-  transaction_reference: string;
+  transaction_reference: string | null;
+  receipt_attached: boolean;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
   reviewed_at: string | null;
   payment_method: string;
 };
+
+type SelectedReceipt = {
+  name: string;
+  mimeType: string;
+  uri: string;
+  file?: ExpoFile;
+  webFile?: File;
+};
+
+const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+
+function appendSelectedReceipt(formData: FormData, receipt: SelectedReceipt) {
+  if (Platform.OS === 'web') {
+    if (!receipt.webFile) {
+      throw new Error('Could not read the selected screenshot. Please choose it again.');
+    }
+    formData.append('receipt', receipt.webFile, receipt.name);
+    return;
+  }
+  const file = receipt.file;
+  if (!file) {
+    throw new Error('Could not read the selected screenshot. Please choose it again.');
+  }
+  const filePart = createNativeFilePart(
+    receipt.uri,
+    async () => new Uint8Array(await file.arrayBuffer()),
+    receipt.name,
+    receipt.mimeType,
+  );
+  const nativeFormData = formData as FormData & {
+    append(name: string, value: NativeFilePart, fileName?: string): void;
+  };
+  nativeFormData.append('receipt', filePart, receipt.name);
+}
 
 type WalletData = {
   balance_pkr: string;
@@ -77,7 +117,8 @@ function isWalletData(value: unknown): value is WalletData {
       && typeof request.id === 'string'
       && typeof request.amount_pkr === 'number'
       && Number.isSafeInteger(request.amount_pkr)
-      && typeof request.transaction_reference === 'string'
+      && (typeof request.transaction_reference === 'string' || request.transaction_reference === null)
+      && typeof request.receipt_attached === 'boolean'
       && (request.status === 'pending' || request.status === 'approved' || request.status === 'rejected')
       && typeof request.created_at === 'string'
       && (typeof request.reviewed_at === 'string' || request.reviewed_at === null)
@@ -109,7 +150,8 @@ export default function DriverPaymentsScreen() {
   const [showTopUp, setShowTopUp] = useState(false);
   const [topUpMethodId, setTopUpMethodId] = useState('');
   const [amount, setAmount] = useState('');
-  const [transactionReference, setTransactionReference] = useState('');
+  const [receipt, setReceipt] = useState<SelectedReceipt | null>(null);
+  const [pickingReceipt, setPickingReceipt] = useState(false);
   const [submittingTopUp, setSubmittingTopUp] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -181,30 +223,71 @@ export default function DriverPaymentsScreen() {
     setNotice('');
   };
 
+  const pickReceipt = async () => {
+    setPickingReceipt(true);
+    setError('');
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['image/jpeg', 'image/png'],
+        copyToCacheDirectory: true,
+        multiple: false,
+        base64: false,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      const extension = asset.name.split('.').pop()?.toLowerCase();
+      const mimeType = asset.mimeType?.toLowerCase()
+        ?? (extension === 'jpg' || extension === 'jpeg'
+          ? 'image/jpeg'
+          : extension === 'png'
+            ? 'image/png'
+            : '');
+      if (!['image/jpeg', 'image/png'].includes(mimeType)) {
+        throw new Error('Choose a JPG or PNG payment screenshot.');
+      }
+      const webFile = Platform.OS === 'web' ? asset.file : undefined;
+      const file = Platform.OS === 'web' ? undefined : new ExpoFile(asset.uri);
+      const size = asset.size ?? webFile?.size ?? 0;
+      if (!Number.isFinite(size) || size <= 0 || size > MAX_RECEIPT_BYTES) {
+        throw new Error('The screenshot must be larger than 0 bytes and no more than 10 MB.');
+      }
+      setReceipt({
+        name: asset.name,
+        mimeType,
+        uri: asset.uri,
+        ...(file ? { file } : {}),
+        ...(webFile ? { webFile } : {}),
+      });
+    } catch (pickError: unknown) {
+      setError(pickError instanceof Error ? pickError.message : 'Could not open the screenshot picker.');
+    } finally {
+      setPickingReceipt(false);
+    }
+  };
+
   const submitTopUp = async () => {
     const amountPkr = Number(amount);
     const method = topUpMethods.find((item) => item.id === topUpMethodId);
-    const reference = transactionReference.trim();
     if (!method || !Number.isSafeInteger(amountPkr) || amountPkr < 1 || amountPkr > 1000000
-      || reference.length < 3 || reference.length > 120) {
-      setError('Choose a top-up method, enter a valid amount, and provide the transfer reference.');
+      || !receipt) {
+      setError('Choose a top-up method, enter a valid amount, and attach the payment screenshot.');
       return;
     }
     setSubmittingTopUp(true);
     setError('');
     setNotice('');
     try {
+      const formData = new FormData();
+      formData.append('payment_method_id', method.id);
+      formData.append('amount_pkr', String(amountPkr));
+      appendSelectedReceipt(formData, receipt);
       await apiRequest('/driver/wallet/top-ups', {
         method: 'POST',
-        body: JSON.stringify({
-          payment_method_id: method.id,
-          amount_pkr: amountPkr,
-          transaction_reference: reference,
-        }),
+        body: formData,
       });
       setAmount('');
-      setTransactionReference('');
-      setNotice('Top-up request submitted. Your balance will change only after admin verifies the transfer.');
+      setReceipt(null);
+      setNotice('Top-up request submitted with your screenshot. Your balance changes only after admin approval.');
       setShowTopUp(false);
       await refresh();
     } catch (submitError: unknown) {
@@ -288,7 +371,7 @@ export default function DriverPaymentsScreen() {
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Request a wallet top-up</Text>
                   <Text style={styles.copy}>
-                    Transfer the amount using one of the methods below, then submit its transaction reference. Your wallet is credited only after admin verification.
+                    Transfer the amount using one of the methods below, then attach a screenshot of the successful payment. Your wallet is credited only after admin approval.
                   </Text>
                   {!topUpMethods.length ? (
                     <Text style={styles.warning}>
@@ -329,21 +412,54 @@ export default function DriverPaymentsScreen() {
                         style={styles.input}
                         value={amount}
                       />
-                      <Text style={styles.fieldLabel}>TRANSFER REFERENCE</Text>
-                      <TextInput
-                        accessibilityLabel="Transfer transaction reference"
-                        autoCapitalize="none"
-                        maxLength={120}
-                        onChangeText={setTransactionReference}
-                        placeholder="Enter the transfer reference or transaction ID"
-                        style={styles.input}
-                        value={transactionReference}
-                      />
+                      <Text style={styles.fieldLabel}>PAYMENT SCREENSHOT</Text>
+                      <Text style={styles.copy}>Attach a JPG or PNG image, up to 10 MB. Only admins can view it.</Text>
+                      {receipt ? (
+                        <View style={styles.receiptCard}>
+                          <Image
+                            accessibilityLabel="Selected payment screenshot preview"
+                            source={{ uri: receipt.uri }}
+                            style={styles.receiptPreview}
+                            resizeMode="contain"
+                          />
+                          <Text numberOfLines={1} style={styles.receiptName}>{receipt.name}</Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={submittingTopUp}
+                            onPress={() => setReceipt(null)}
+                            style={styles.removeReceiptButton}
+                          >
+                            <Text style={styles.removeReceiptText}>Remove screenshot</Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={pickingReceipt || submittingTopUp}
+                          onPress={() => void pickReceipt()}
+                          style={[
+                            styles.pickReceiptButton,
+                            (pickingReceipt || submittingTopUp) && styles.disabled,
+                          ]}
+                        >
+                          {pickingReceipt
+                            ? <ActivityIndicator color={COLORS.green} />
+                            : (
+                              <>
+                                <Ionicons name="image-outline" size={17} color={COLORS.green} />
+                                <Text style={styles.pickReceiptText}>Choose screenshot</Text>
+                              </>
+                            )}
+                        </Pressable>
+                      )}
                       <Pressable
                         accessibilityRole="button"
-                        disabled={submittingTopUp}
+                        disabled={submittingTopUp || pickingReceipt}
                         onPress={() => void submitTopUp()}
-                        style={[styles.submitButton, submittingTopUp && styles.disabled]}
+                        style={[
+                          styles.submitButton,
+                          (submittingTopUp || pickingReceipt) && styles.disabled,
+                        ]}
                       >
                         {submittingTopUp
                           ? <ActivityIndicator color={COLORS.white} />
@@ -422,7 +538,7 @@ export default function DriverPaymentsScreen() {
                   </View>
                   <View style={styles.sectionCopy}>
                     <Text style={styles.cardTitle}>Top-up history</Text>
-                    <Text style={styles.copy}>Admin reviews transfer references before adding funds.</Text>
+                    <Text style={styles.copy}>Admin reviews each payment screenshot before adding funds.</Text>
                   </View>
                 </View>
                 {!data.top_up_requests.length ? (
@@ -434,9 +550,13 @@ export default function DriverPaymentsScreen() {
                       <Text style={styles.historyDetail}>
                         {request.payment_method} · {formatDate(request.created_at)}
                       </Text>
-                      <Text selectable style={styles.historyDetail}>
-                        Reference · {request.transaction_reference}
-                      </Text>
+                      {request.transaction_reference ? (
+                        <Text selectable style={styles.historyDetail}>
+                          Reference · {request.transaction_reference}
+                        </Text>
+                      ) : request.receipt_attached ? (
+                        <Text style={styles.historyDetail}>Payment screenshot submitted</Text>
+                      ) : null}
                     </View>
                     <View style={[
                       styles.statusBadge,
@@ -503,6 +623,13 @@ const styles = StyleSheet.create({
   topUpMethodName: { color: COLORS.ink, fontSize: 11, fontWeight: '800' },
   instructions: { color: COLORS.muted, fontSize: 10, lineHeight: 15 },
   input: { minHeight: 43, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, color: COLORS.ink, fontSize: 11 },
+  receiptCard: { alignItems: 'center', gap: 7, padding: 10, borderWidth: 1, borderColor: COLORS.line, borderRadius: 11, backgroundColor: '#F8FBFA' },
+  receiptPreview: { width: '100%', height: 180 },
+  receiptName: { width: '100%', color: COLORS.ink, fontSize: 10, textAlign: 'center' },
+  pickReceiptButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderColor: COLORS.green, borderRadius: 10, backgroundColor: '#F4FBF8' },
+  pickReceiptText: { color: COLORS.green, fontSize: 11, fontWeight: '900' },
+  removeReceiptButton: { minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  removeReceiptText: { color: COLORS.red, fontSize: 10, fontWeight: '800' },
   submitButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 3, borderRadius: 10, backgroundColor: COLORS.green },
   submitButtonText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
   disabled: { opacity: 0.55 },

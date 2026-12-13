@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   ScrollView,
   StyleSheet,
   View,
@@ -27,7 +28,8 @@ type TopUpRequest = {
   display_name: string;
   email: string;
   amount_pkr: number;
-  transaction_reference: string;
+  transaction_reference: string | null;
+  receipt_url: string | null;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
   reviewed_at: string | null;
@@ -46,7 +48,8 @@ function isTopUpRequest(value: unknown): value is TopUpRequest {
     && typeof request.email === 'string'
     && typeof request.amount_pkr === 'number'
     && Number.isSafeInteger(request.amount_pkr)
-    && typeof request.transaction_reference === 'string'
+    && (typeof request.transaction_reference === 'string' || request.transaction_reference === null)
+    && (typeof request.receipt_url === 'string' || request.receipt_url === null)
     && ['pending', 'approved', 'rejected'].includes(String(request.status))
     && typeof request.created_at === 'string'
     && (typeof request.reviewed_at === 'string' || request.reviewed_at === null)
@@ -151,7 +154,7 @@ export default function AdminWalletTopUpsConsole({ onClose }: { onClose: () => v
           <Text style={styles.summaryLabel}>AWAITING REVIEW</Text>
           <Text style={styles.summaryValue}>{pendingCount}</Text>
           <Text style={styles.copy}>
-            Compare each transfer reference with your payment provider before approving. Approval credits the driver wallet.
+            Review the payment screenshot and verify the transfer with your payment provider before approving. Approval credits the driver wallet.
           </Text>
         </View>
 
@@ -195,8 +198,25 @@ export default function AdminWalletTopUpsConsole({ onClose }: { onClose: () => v
             <View style={styles.divider} />
             <Text style={styles.detail}>Method · {request.payment_method}</Text>
             <Text style={styles.detail}>Submitted · {formatDate(request.created_at)}</Text>
-            <Text style={styles.referenceLabel}>TRANSFER REFERENCE</Text>
-            <Text selectable style={styles.reference}>{request.transaction_reference}</Text>
+            {request.transaction_reference ? (
+              <>
+                <Text style={styles.referenceLabel}>TRANSFER REFERENCE</Text>
+                <Text selectable style={styles.reference}>{request.transaction_reference}</Text>
+              </>
+            ) : null}
+            {request.receipt_url ? (
+              <View style={styles.receiptContainer}>
+                <Text style={styles.referenceLabel}>PAYMENT SCREENSHOT</Text>
+                <Image
+                  accessibilityLabel={`Payment screenshot for ${request.display_name || 'driver'} top-up`}
+                  source={{ uri: request.receipt_url }}
+                  style={styles.receiptImage}
+                  resizeMode="contain"
+                />
+              </View>
+            ) : (
+              <Text style={styles.detail}>No screenshot attached (request submitted using the older form).</Text>
+            )}
             {request.reviewed_by ? (
               <Text style={styles.detail}>
                 Reviewed by {request.reviewed_by}
@@ -296,6 +316,8 @@ const styles = StyleSheet.create({
   divider: { height: 1, backgroundColor: COLORS.line },
   referenceLabel: { marginTop: 2, color: COLORS.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
   reference: { color: COLORS.ink, fontSize: 12, fontWeight: '800' },
+  receiptContainer: { gap: 5, padding: 9, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, backgroundColor: '#F8FBFA' },
+  receiptImage: { width: '100%', height: 220 },
   actions: { flexDirection: 'row', gap: 9, marginTop: 5 },
   rejectButton: { minHeight: 42, flex: 1, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#F1C9C6', borderRadius: 10, backgroundColor: '#FFF8F7' },
   rejectText: { color: COLORS.red, fontSize: 10, fontWeight: '900' },

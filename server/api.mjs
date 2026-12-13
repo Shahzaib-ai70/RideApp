@@ -421,6 +421,18 @@ async function queueUserDocumentsForDeletion(client, userId) {
       paths.add(application.driver_photo_path);
     }
   }
+  const topUpReceipts = await client.query(
+    'select receipt_path from wallet_top_up_requests where user_id=$1',
+    [userId],
+  );
+  for (const receipt of topUpReceipts.rows) {
+    if (receipt.receipt_path === null) continue;
+    if (!isPrivateDocumentName(receipt.receipt_path, userId)
+      || !/\.(jpg|png)$/i.test(receipt.receipt_path)) {
+      throw new Error('A stored top-up receipt path is invalid; refusing to delete the account until reviewed.');
+    }
+    paths.add(receipt.receipt_path);
+  }
   for (const path of paths) {
     await client.query(
       'insert into private_file_deletion_queue (path) values ($1) on conflict (path) do nothing',
@@ -608,6 +620,100 @@ async function parseDriverUpload(request, userId) {
   }
 }
 
+async function parseTopUpReceiptUpload(request, userId) {
+  await mkdir(config.privateDocumentsDir, { recursive: true, mode: 0o700 });
+  const fields = {};
+  const createdFiles = [];
+  const streamTasks = [];
+  let receiptPath = null;
+  let parseError = null;
+  const parser = Busboy({
+    headers: request.headers,
+    limits: { files: 1, fileSize: MAX_DOCUMENT_BYTES, fields: 3, fieldSize: 2048 },
+  });
+  parser.on('field', (name, value) => {
+    if (!['payment_method_id', 'amount_pkr', 'transaction_reference'].includes(name)
+      || Object.hasOwn(fields, name)) {
+      parseError = fail('Invalid top-up form fields.');
+      return;
+    }
+    fields[name] = value;
+  });
+  parser.on('filesLimit', () => { parseError = fail('Attach one payment screenshot.'); });
+  parser.on('fieldsLimit', () => { parseError = fail('Too many top-up fields.'); });
+  parser.on('file', (fieldName, stream, info) => {
+    const mimeType = info.mimeType.toLowerCase();
+    const extension = EXTENSIONS_BY_MIME.get(mimeType);
+    if (fieldName !== 'receipt' || !['image/jpeg', 'image/png'].includes(mimeType) || !extension) {
+      parseError = fail('Choose a JPG or PNG payment screenshot.');
+      stream.resume();
+      return;
+    }
+    const storedName = `${userId}-${randomUUID()}${extension}`;
+    const fullPath = join(config.privateDocumentsDir, storedName);
+    createdFiles.push(fullPath);
+    const output = createWriteStream(fullPath, { flags: 'wx', mode: 0o600 });
+    stream.on('limit', () => { parseError = fail('Payment screenshot must be 10 MB or smaller.', 413); });
+    const task = new Promise((resolveStream, rejectStream) => {
+      output.on('error', rejectStream);
+      stream.on('error', rejectStream);
+      output.on('finish', async () => {
+        try {
+          if (stream.truncated) {
+            parseError = fail('Payment screenshot must be 10 MB or smaller.', 413);
+            rejectStream(parseError);
+            return;
+          }
+          const handle = await open(fullPath, 'r');
+          const header = Buffer.alloc(8);
+          let bytesRead;
+          try {
+            ({ bytesRead } = await handle.read(header, 0, header.length, 0));
+          } finally {
+            await handle.close();
+          }
+          const isPng = mimeType === 'image/png'
+            && bytesRead === 8
+            && header.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+          const isJpeg = mimeType === 'image/jpeg'
+            && bytesRead >= 3
+            && header[0] === 0xff
+            && header[1] === 0xd8
+            && header[2] === 0xff;
+          if (!isPng && !isJpeg) {
+            parseError = fail('Payment screenshot must be a valid JPG or PNG image.');
+            rejectStream(parseError);
+            return;
+          }
+          receiptPath = storedName;
+          resolveStream();
+        } catch (error) {
+          rejectStream(error);
+        }
+      });
+    });
+    stream.pipe(output);
+    streamTasks.push(task.catch((error) => {
+      parseError ??= error;
+    }));
+  });
+  const parsed = new Promise((resolveParsed, rejectParsed) => {
+    parser.on('error', rejectParsed);
+    parser.on('finish', resolveParsed);
+  });
+  request.pipe(parser);
+  try {
+    await parsed;
+    await Promise.all(streamTasks);
+    if (parseError) throw parseError;
+    if (!receiptPath) throw fail('Attach a payment screenshot.');
+    return { fields, receiptPath, createdFiles };
+  } catch (error) {
+    await Promise.all(createdFiles.map((path) => rm(path, { force: true })));
+    throw error;
+  }
+}
+
 async function parseDriverProfilePhoto(request, userId) {
   await mkdir(config.privateDocumentsDir, { recursive: true, mode: 0o700 });
   const fields = {};
@@ -720,6 +826,15 @@ function createDriverPhotoUrl(path) {
   })).toString('base64url');
   const signature = signAdminPayload(payload);
   return `${config.publicOrigin}/api/driver/photo?token=${encodeURIComponent(`${payload}.${signature}`)}`;
+}
+
+function createAdminDocumentUrl(path) {
+  const payload = Buffer.from(JSON.stringify({
+    path,
+    exp: Math.floor(Date.now() / 1000) + 120,
+  })).toString('base64url');
+  const signature = signAdminPayload(payload);
+  return `${config.publicOrigin}/api/admin/document?token=${payload}&sig=${signature}`;
 }
 
 async function getNearbyDrivers(userId, rideId) {
@@ -1294,7 +1409,7 @@ async function route(request, response, url) {
       const [requests, pendingCount, totalCount] = await Promise.all([
         pool.query(
           `select topup.id, topup.user_id, users.display_name, users.email,
-                  topup.amount_pkr, topup.transaction_reference, topup.status,
+                  topup.amount_pkr, topup.transaction_reference, topup.receipt_path, topup.status,
                   topup.created_at, topup.reviewed_at, topup.reviewed_by,
                   methods.name as payment_method
            from wallet_top_up_requests topup
@@ -1311,8 +1426,20 @@ async function route(request, response, url) {
         ),
         pool.query('select count(*)::int as count from wallet_top_up_requests'),
       ]);
+      const visibleRequests = requests.rows.map((topUpRequest) => {
+        const { receipt_path: receiptPath, ...requestData } = topUpRequest;
+        let receiptUrl = null;
+        if (receiptPath !== null) {
+          if (!isPrivateDocumentName(receiptPath, topUpRequest.user_id)
+            || !/\.(jpg|png)$/i.test(receiptPath)) {
+            throw new Error('A stored top-up receipt path is invalid.');
+          }
+          receiptUrl = createAdminDocumentUrl(receiptPath);
+        }
+        return { ...requestData, receipt_url: receiptUrl };
+      });
       sendJson(response, 200, {
-        requests: requests.rows,
+        requests: visibleRequests,
         pending_count: pendingCount.rows[0].count,
         total_count: totalCount.rows[0].count,
       });
@@ -1804,12 +1931,7 @@ async function route(request, response, url) {
       const body = await readJson(request);
       const path = typeof body.path === 'string' ? body.path : '';
       if (!/^[0-9a-f-]{36}-[0-9a-f-]{36}\.(pdf|jpg|png)$/i.test(path)) throw fail('Invalid document path.');
-      const payload = Buffer.from(JSON.stringify({
-        path,
-        exp: Math.floor(Date.now() / 1000) + 120,
-      })).toString('base64url');
-      const signature = signAdminPayload(payload);
-      sendJson(response, 200, { url: `${config.publicOrigin}/api/admin/document?token=${payload}&sig=${signature}` });
+      sendJson(response, 200, { url: createAdminDocumentUrl(path) });
       return;
     }
     if (method === 'GET' && pathname === '/api/admin/document') {
@@ -2127,6 +2249,7 @@ async function route(request, response, url) {
       ),
       pool.query(
         `select topup.id, topup.amount_pkr, topup.transaction_reference,
+                (topup.receipt_path is not null) as receipt_attached,
                 topup.status, topup.created_at, topup.reviewed_at,
                 methods.name as payment_method
          from wallet_top_up_requests topup
@@ -2151,73 +2274,103 @@ async function route(request, response, url) {
 
   if (method === 'POST' && pathname === '/api/driver/wallet/top-ups') {
     const user = await requireUser(request);
-    const body = await readJson(request);
-    const paymentMethodId = typeof body.payment_method_id === 'string'
-      ? body.payment_method_id
-      : '';
-    const amount = body.amount_pkr;
-    const reference = typeof body.transaction_reference === 'string'
-      ? body.transaction_reference.trim()
-      : '';
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentMethodId)
-      || !Number.isSafeInteger(amount) || amount < 1 || amount > 1000000
-      || reference.length < 3 || reference.length > 120
-      || /[\u0000-\u001f\u007f]/.test(reference)) {
-      throw fail('Enter a valid payment method, amount (PKR 1–1,000,000), and transaction reference.');
-    }
-    const client = await pool.connect();
+    const contentType = request.headers['content-type'] ?? '';
+    const isMultipart = /^multipart\/form-data(?:;|$)/i.test(contentType);
+    let uploadedFiles = [];
     try {
-      await client.query('begin');
-      await client.query('select id from app_users where id=$1 for update', [user.id]);
-      const approvedApplication = await client.query(
-        `select id from driver_applications
-         where user_id=$1 and status='approved'
-         for share`,
-        [user.id],
-      );
-      if (!approvedApplication.rowCount) {
-        throw fail('An approved driver account is required to use the wallet.', 403);
+      let body;
+      let receiptPath = null;
+      if (isMultipart) {
+        const upload = await parseTopUpReceiptUpload(request, user.id);
+        body = upload.fields;
+        receiptPath = upload.receiptPath;
+        uploadedFiles = upload.createdFiles;
+      } else {
+        body = await readJson(request);
       }
-      const methodRow = await client.query(
-        `select id
-         from payment_methods
-         where id=$1 and is_active=true and is_cash=false
-           and char_length(btrim(payment_instructions)) > 0
-         for share`,
-        [paymentMethodId],
-      );
-      if (!methodRow.rowCount) {
-        throw fail('This top-up method is unavailable or has no payment instructions.', 409);
+
+      const paymentMethodId = typeof body.payment_method_id === 'string'
+        ? body.payment_method_id
+        : '';
+      const amount = typeof body.amount_pkr === 'number'
+        ? body.amount_pkr
+        : typeof body.amount_pkr === 'string' && /^\d+$/.test(body.amount_pkr)
+          ? Number(body.amount_pkr)
+          : Number.NaN;
+      const reference = typeof body.transaction_reference === 'string'
+        ? body.transaction_reference.trim()
+        : '';
+      const invalidReference = reference.length > 120
+        || (reference.length > 0 && reference.length < 3)
+        || (receiptPath === null && reference.length < 3)
+        || /[\u0000-\u001f\u007f]/.test(reference);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentMethodId)
+        || !Number.isSafeInteger(amount) || amount < 1 || amount > 1000000
+        || invalidReference) {
+        throw fail(receiptPath
+          ? 'Enter a valid payment method and amount (PKR 1–1,000,000).'
+          : 'Enter a valid payment method, amount (PKR 1–1,000,000), and transaction reference.');
       }
-      const existingRequest = await client.query(
-        `select id from wallet_top_up_requests
-         where user_id=$1 and status='pending'`,
-        [user.id],
-      );
-      if (existingRequest.rowCount) throw fail('You already have a top-up request awaiting review.', 409);
-      const recentRequests = await client.query(
-        `select count(*)::int as count
-         from wallet_top_up_requests
-         where user_id=$1 and created_at > now() - interval '1 hour'`,
-        [user.id],
-      );
-      if (recentRequests.rows[0].count >= 5) {
-        throw fail('You have submitted several top-up requests recently. Try again later.', 429);
+
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        await client.query('select id from app_users where id=$1 for update', [user.id]);
+        const approvedApplication = await client.query(
+          `select id from driver_applications
+           where user_id=$1 and status='approved'
+           for share`,
+          [user.id],
+        );
+        if (!approvedApplication.rowCount) {
+          throw fail('An approved driver account is required to use the wallet.', 403);
+        }
+        const methodRow = await client.query(
+          `select id
+           from payment_methods
+           where id=$1 and is_active=true and is_cash=false
+             and char_length(btrim(payment_instructions)) > 0
+           for share`,
+          [paymentMethodId],
+        );
+        if (!methodRow.rowCount) {
+          throw fail('This top-up method is unavailable or has no payment instructions.', 409);
+        }
+        const existingRequest = await client.query(
+          `select id from wallet_top_up_requests
+           where user_id=$1 and status='pending'`,
+          [user.id],
+        );
+        if (existingRequest.rowCount) throw fail('You already have a top-up request awaiting review.', 409);
+        const recentRequests = await client.query(
+          `select count(*)::int as count
+           from wallet_top_up_requests
+           where user_id=$1 and created_at > now() - interval '1 hour'`,
+          [user.id],
+        );
+        if (recentRequests.rows[0].count >= 5) {
+          throw fail('You have submitted several top-up requests recently. Try again later.', 429);
+        }
+        const created = await client.query(
+          `insert into wallet_top_up_requests
+             (user_id, payment_method_id, amount_pkr, transaction_reference, receipt_path)
+           values ($1, $2, $3, $4, $5)
+           returning id, amount_pkr, transaction_reference, status, created_at,
+                     (receipt_path is not null) as receipt_attached`,
+          [user.id, paymentMethodId, amount, reference || null, receiptPath],
+        );
+        await client.query('commit');
+        uploadedFiles = [];
+        sendJson(response, 201, { top_up_request: created.rows[0] });
+      } catch (error) {
+        await client.query('rollback');
+        throw error;
+      } finally {
+        client.release();
       }
-      const created = await client.query(
-        `insert into wallet_top_up_requests
-           (user_id, payment_method_id, amount_pkr, transaction_reference)
-         values ($1, $2, $3, $4)
-         returning id, amount_pkr, transaction_reference, status, created_at`,
-        [user.id, paymentMethodId, amount, reference],
-      );
-      await client.query('commit');
-      sendJson(response, 201, { top_up_request: created.rows[0] });
     } catch (error) {
-      await client.query('rollback');
+      await Promise.all(uploadedFiles.map((path) => rm(path, { force: true })));
       throw error;
-    } finally {
-      client.release();
     }
     return;
   }
