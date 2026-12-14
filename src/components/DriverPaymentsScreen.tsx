@@ -6,11 +6,13 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable, Text, TextInput } from './AppText';
 import { useAuth } from '../lib/AuthContext';
 import { apiRequest } from '../lib/api';
@@ -45,6 +47,13 @@ type WalletTopUpRequest = {
   created_at: string;
   reviewed_at: string | null;
   payment_method: string;
+};
+
+type DriverOwnedPaymentMethod = {
+  id: string;
+  name: string;
+  payment_details: string;
+  is_cash: boolean;
 };
 
 type SelectedReceipt = {
@@ -89,6 +98,7 @@ type WalletData = {
   };
   payment_methods: WalletPaymentMethod[];
   selected_payment_method_ids: string[];
+  accepted_payment_methods: DriverOwnedPaymentMethod[];
   top_up_requests: WalletTopUpRequest[];
 };
 
@@ -104,6 +114,7 @@ function isWalletData(value: unknown): value is WalletData {
     || !Array.isArray(value.payment_methods)
     || !Array.isArray(value.selected_payment_method_ids)
     || !value.selected_payment_method_ids.every((id) => typeof id === 'string')
+    || !Array.isArray(value.accepted_payment_methods)
     || !Array.isArray(value.top_up_requests)) return false;
   const validMethods = value.payment_methods.every((method: unknown) =>
     isRecord(method)
@@ -123,7 +134,13 @@ function isWalletData(value: unknown): value is WalletData {
       && typeof request.created_at === 'string'
       && (typeof request.reviewed_at === 'string' || request.reviewed_at === null)
       && typeof request.payment_method === 'string');
-  return validMethods && validRequests
+  const validAcceptedMethods = value.accepted_payment_methods.every((method: unknown) =>
+    isRecord(method)
+      && typeof method.id === 'string'
+      && typeof method.name === 'string'
+      && typeof method.payment_details === 'string'
+      && typeof method.is_cash === 'boolean');
+  return validMethods && validRequests && validAcceptedMethods
     && Number.isSafeInteger(Number(value.balance_pkr))
     && Number.isSafeInteger(Number(value.earnings.today_earnings_pkr))
     && Number.isSafeInteger(Number(value.earnings.total_earnings_pkr));
@@ -149,14 +166,16 @@ export default function DriverPaymentsScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [selectedMethodIds, setSelectedMethodIds] = useState<string[]>([]);
-  const [savingMethods, setSavingMethods] = useState(false);
-  const [showTopUp, setShowTopUp] = useState(mode === 'dashboard');
+  const [showTopUp, setShowTopUp] = useState(false);
   const [topUpMethodId, setTopUpMethodId] = useState('');
   const [amount, setAmount] = useState('');
   const [receipt, setReceipt] = useState<SelectedReceipt | null>(null);
   const [pickingReceipt, setPickingReceipt] = useState(false);
   const [submittingTopUp, setSubmittingTopUp] = useState(false);
+  const [newMethodName, setNewMethodName] = useState('');
+  const [newMethodDetails, setNewMethodDetails] = useState('');
+  const [savingMethod, setSavingMethod] = useState(false);
+  const [removingMethodId, setRemovingMethodId] = useState('');
 
   const refresh = useCallback(async () => {
     if (!session) {
@@ -173,9 +192,6 @@ export default function DriverPaymentsScreen({
         throw new Error('The server returned invalid wallet information.');
       }
       setData(result);
-      setSelectedMethodIds(result.selected_payment_method_ids.length
-        ? result.selected_payment_method_ids
-        : result.payment_methods.filter((method) => method.is_cash).map((method) => method.id));
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load wallet information.');
     } finally {
@@ -187,32 +203,68 @@ export default function DriverPaymentsScreen({
     void Promise.resolve().then(refresh);
   }, [refresh]);
 
-  const toggleMethod = (methodId: string) => {
-    setSelectedMethodIds((current) => current.includes(methodId)
-      ? current.filter((id) => id !== methodId)
-      : [...current, methodId]);
-    setNotice('');
-    setError('');
-  };
-
-  const saveMethods = async () => {
-    if (!selectedMethodIds.length) {
-      setError('Select at least one payment method you accept from riders.');
+  const addPaymentMethod = async () => {
+    const name = newMethodName.trim();
+    const paymentDetails = newMethodDetails.trim();
+    if (name.length < 2 || name.length > 40 || paymentDetails.length < 3 || paymentDetails.length > 500) {
+      setError('Enter a method name (2–40 characters) and payment details (3–500 characters).');
       return;
     }
-    setSavingMethods(true);
+    setSavingMethod(true);
     setError('');
     setNotice('');
     try {
-      await apiRequest('/driver/payment-methods', {
+      const result: unknown = await apiRequest('/driver/custom-payment-methods', {
         method: 'POST',
-        body: JSON.stringify({ method_ids: selectedMethodIds }),
+        body: JSON.stringify({ name, payment_details: paymentDetails }),
       });
-      setNotice('Your accepted payment methods have been saved.');
+      if (!isRecord(result) || !isRecord(result.payment_method)
+        || typeof result.payment_method.id !== 'string'
+        || typeof result.payment_method.name !== 'string'
+        || typeof result.payment_method.payment_details !== 'string') {
+        throw new Error('The server returned invalid payment method information.');
+      }
+      const savedMethod: DriverOwnedPaymentMethod = {
+        id: result.payment_method.id,
+        name: result.payment_method.name,
+        payment_details: result.payment_method.payment_details,
+        is_cash: false,
+      };
+      setData((current) => current ? {
+        ...current,
+        accepted_payment_methods: [
+          ...current.accepted_payment_methods.filter((method) => !method.is_cash),
+          savedMethod,
+          ...current.accepted_payment_methods.filter((method) => method.is_cash),
+        ],
+      } : current);
+      setNewMethodName('');
+      setNewMethodDetails('');
+      setNotice('Your payment method has been added.');
     } catch (saveError: unknown) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save your payment methods.');
+      setError(saveError instanceof Error ? saveError.message : 'Could not add your payment method.');
     } finally {
-      setSavingMethods(false);
+      setSavingMethod(false);
+    }
+  };
+
+  const removePaymentMethod = async (methodId: string) => {
+    setRemovingMethodId(methodId);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/driver/custom-payment-methods/${methodId}`, { method: 'DELETE' });
+      setData((current) => current ? {
+        ...current,
+        accepted_payment_methods: current.accepted_payment_methods.filter(
+          (method) => method.id !== methodId,
+        ),
+      } : current);
+      setNotice('Your payment method has been removed.');
+    } catch (removeError: unknown) {
+      setError(removeError instanceof Error ? removeError.message : 'Could not remove your payment method.');
+    } finally {
+      setRemovingMethodId('');
     }
   };
 
@@ -361,21 +413,39 @@ export default function DriverPaymentsScreen({
                 <Pressable
                   accessibilityRole="button"
                   disabled={hasPendingTopUp}
-                  onPress={() => (showTopUp ? setShowTopUp(false) : openTopUp())}
+                  onPress={openTopUp}
                   style={[styles.topUpButton, hasPendingTopUp && styles.disabled]}
                 >
-                  <Ionicons
-                    name={showTopUp ? 'close-outline' : 'add-circle-outline'}
-                    size={17}
-                    color={COLORS.green}
-                  />
+                  <Ionicons name="add-circle-outline" size={17} color={COLORS.green} />
                   <Text style={styles.topUpButtonText}>
-                    {hasPendingTopUp ? 'Pending review' : showTopUp ? 'Close' : 'Top up'}
+                    {hasPendingTopUp ? 'Pending review' : 'Top up'}
                   </Text>
                 </Pressable>
               </View>
 
-              {showTopUp && !hasPendingTopUp ? (
+              {mode === 'dashboard' ? (
+                <Modal
+                  animationType="slide"
+                  onRequestClose={() => setShowTopUp(false)}
+                  visible={showTopUp}
+                >
+                  <SafeAreaView edges={['top', 'bottom']} style={styles.modalRoot}>
+                    <View style={styles.modalHeader}>
+                      <View style={styles.modalHeading}>
+                        <Text style={styles.eyebrow}>DRIVER WALLET</Text>
+                        <Text style={styles.modalTitle}>Top up balance</Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Close top-up"
+                        onPress={() => setShowTopUp(false)}
+                        style={styles.modalClose}
+                      >
+                        <Ionicons name="close" size={22} color={COLORS.ink} />
+                      </Pressable>
+                    </View>
+                    <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+                      {!hasPendingTopUp ? (
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Request a wallet top-up</Text>
                   <Text style={styles.copy}>
@@ -497,6 +567,12 @@ export default function DriverPaymentsScreen({
                     </>
                   )}
                 </View>
+                      ) : null}
+                      {error ? <Text style={styles.inlineError}>{error}</Text> : null}
+                      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+                    </ScrollView>
+                  </SafeAreaView>
+                </Modal>
               ) : null}
               {hasPendingTopUp ? (
                 <View style={styles.pendingCard}>
@@ -509,8 +585,9 @@ export default function DriverPaymentsScreen({
               </View>
               ) : null}
 
-              {error ? <Text style={styles.inlineError}>{error}</Text> : null}
-              {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+              {mode === 'payment-methods' && error ? <Text style={styles.inlineError}>{error}</Text> : null}
+              {mode === 'payment-methods' && notice ? <Text style={styles.notice}>{notice}</Text> : null}
+              {mode === 'dashboard' && !showTopUp && notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
               {mode === 'payment-methods' ? (
               <View style={styles.card}>
@@ -519,59 +596,75 @@ export default function DriverPaymentsScreen({
                     <Ionicons name="card-outline" size={18} color={COLORS.green} />
                   </View>
                   <View style={styles.sectionCopy}>
-                    <Text style={styles.cardTitle}>Payment methods</Text>
-                    <Text style={styles.copy}>Select the methods you accept from riders.</Text>
+                    <Text style={styles.cardTitle}>Your accepted payment methods</Text>
+                    <Text style={styles.copy}>
+                      Add your own payment details for riders. Sawaari’s payment accounts are only used for wallet top-ups.
+                    </Text>
                   </View>
                 </View>
-                {!data.payment_methods.length ? (
-                  <Text style={styles.copy}>No payment methods are available right now.</Text>
-                ) : data.payment_methods.map((method) => {
-                  const selected = selectedMethodIds.includes(method.id);
-                  return (
+                <View style={[styles.methodRow, styles.methodRowSelected]}>
+                  <View style={[styles.methodCheck, styles.methodCheckSelected]}>
+                    <Ionicons name="checkmark" size={14} color={COLORS.white} />
+                  </View>
+                  <View style={styles.methodCopy}>
+                    <Text style={styles.methodName}>Cash</Text>
+                    <Text style={styles.methodSelectionHint}>Accepted from riders</Text>
+                  </View>
+                </View>
+                {data.accepted_payment_methods.filter((method) => !method.is_cash).map((method) => (
+                  <View key={method.id} style={[styles.methodRow, styles.methodRowSelected]}>
+                    <View style={[styles.methodCheck, styles.methodCheckSelected]}>
+                      <Ionicons name="checkmark" size={14} color={COLORS.white} />
+                    </View>
+                    <View style={styles.methodCopy}>
+                      <Text style={styles.methodName}>{method.name}</Text>
+                      <Text style={styles.methodSelectionHint}>Added by you</Text>
+                      <Text style={styles.methodDetailsLabel}>PAYMENT DETAILS</Text>
+                      <Text selectable style={styles.instructions}>{method.payment_details}</Text>
+                    </View>
                     <Pressable
-                      key={method.id}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected, disabled: savingMethods }}
-                      disabled={savingMethods}
-                      onPress={() => toggleMethod(method.id)}
-                      style={[styles.methodRow, selected && styles.methodRowSelected]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${method.name}`}
+                      disabled={Boolean(removingMethodId) || savingMethod}
+                      onPress={() => void removePaymentMethod(method.id)}
+                      style={styles.removeMethodButton}
                     >
-                      <View style={[
-                        styles.methodCheck,
-                        selected && styles.methodCheckSelected,
-                      ]}>
-                        {selected ? <Ionicons name="checkmark" size={14} color={COLORS.white} /> : null}
-                      </View>
-                      <View style={styles.methodCopy}>
-                        <Text style={styles.methodName}>{method.name}</Text>
-                        <Text style={styles.methodSelectionHint}>
-                          {selected ? 'Accepted from riders' : 'Tap to accept from riders'}
-                        </Text>
-                        {!method.is_cash ? (
-                          method.payment_instructions.trim() ? (
-                            <>
-                              <Text style={styles.methodDetailsLabel}>PAYMENT DETAILS</Text>
-                              <Text selectable style={styles.instructions}>{method.payment_instructions}</Text>
-                            </>
-                          ) : (
-                            <Text style={styles.missingInstructions}>
-                              Payment details have not been added by admin yet.
-                            </Text>
-                          )
-                        ) : null}
-                      </View>
+                      {removingMethodId === method.id
+                        ? <ActivityIndicator color={COLORS.red} size="small" />
+                        : <Ionicons name="trash-outline" size={17} color={COLORS.red} />}
                     </Pressable>
-                  );
-                })}
+                  </View>
+                ))}
+                <Text style={styles.fieldLabel}>ADD A PAYMENT METHOD</Text>
+                <Text style={styles.methodDetailsLabel}>METHOD NAME</Text>
+                <TextInput
+                  accessibilityLabel="Payment method name"
+                  autoCapitalize="words"
+                  maxLength={40}
+                  onChangeText={setNewMethodName}
+                  placeholder="For example, Easypaisa or bank transfer"
+                  style={styles.input}
+                  value={newMethodName}
+                />
+                <Text style={styles.methodDetailsLabel}>PAYMENT DETAILS</Text>
+                <TextInput
+                  accessibilityLabel="Payment details"
+                  maxLength={500}
+                  multiline
+                  onChangeText={setNewMethodDetails}
+                  placeholder="Enter your account name, number, or other payment instructions"
+                  style={[styles.input, styles.methodDetailsInput]}
+                  value={newMethodDetails}
+                />
                 <Pressable
                   accessibilityRole="button"
-                  disabled={savingMethods || !selectedMethodIds.length}
-                  onPress={() => void saveMethods()}
-                  style={[styles.saveButton, (savingMethods || !selectedMethodIds.length) && styles.disabled]}
+                  disabled={savingMethod || Boolean(removingMethodId)}
+                  onPress={() => void addPaymentMethod()}
+                  style={[styles.saveButton, (savingMethod || Boolean(removingMethodId)) && styles.disabled]}
                 >
-                  {savingMethods
+                  {savingMethod
                     ? <ActivityIndicator color={COLORS.white} />
-                    : <Text style={styles.saveButtonText}>Save accepted methods</Text>}
+                    : <Text style={styles.saveButtonText}>Add payment method</Text>}
                 </Pressable>
               </View>
               ) : null}
@@ -645,6 +738,12 @@ export default function DriverPaymentsScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.paper },
+  modalRoot: { flex: 1, backgroundColor: COLORS.paper },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.line, backgroundColor: COLORS.white },
+  modalHeading: { gap: 3 },
+  modalTitle: { color: COLORS.ink, fontSize: 20, fontWeight: '900' },
+  modalClose: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: COLORS.paper },
+  modalContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, gap: 12, padding: 16, paddingBottom: 32 },
   screen: { flexGrow: 1, padding: 16, paddingTop: 16, paddingBottom: 32 },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: 12 },
   dashboardStack: { gap: 12 },
@@ -712,6 +811,8 @@ const styles = StyleSheet.create({
   methodSelectionHint: { color: COLORS.green, fontSize: 9, fontWeight: '700' },
   methodDetailsLabel: { marginTop: 3, color: COLORS.muted, fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
   missingInstructions: { color: COLORS.orange, fontSize: 9, lineHeight: 14 },
+  methodDetailsInput: { minHeight: 86, paddingTop: 10, textAlignVertical: 'top' },
+  removeMethodButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#FBE9E8' },
   saveButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: COLORS.green },
   saveButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
   historyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 9, borderTopWidth: 1, borderTopColor: COLORS.line },

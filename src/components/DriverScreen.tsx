@@ -59,6 +59,7 @@ type DriverPaymentMethod = {
   id: string;
   name: string;
   is_cash: boolean;
+  payment_details: string;
 };
 type DriverDashboard = {
   profile: { display_name: string; email: string };
@@ -78,8 +79,7 @@ type DriverDashboard = {
   };
   recent_rides: DriverRideHistory[];
   payment_method: 'cash';
-  payment_methods: DriverPaymentMethod[];
-  selected_payment_method_ids: string[];
+  accepted_payment_methods: DriverPaymentMethod[];
 };
 
 const VEHICLES: Vehicle[] = ['Bike', 'Rickshaw', 'Car', 'Premium'];
@@ -167,11 +167,8 @@ function isDriverDashboard(value: unknown): value is DriverDashboard {
   if (typeof dashboard.profile !== 'object' || dashboard.profile === null
     || typeof dashboard.summary !== 'object' || dashboard.summary === null
     || !Array.isArray(dashboard.recent_rides)
-    || !Array.isArray(dashboard.payment_methods)
-    || !Array.isArray(dashboard.selected_payment_method_ids)
+    || !Array.isArray(dashboard.accepted_payment_methods)
     || dashboard.payment_method !== 'cash') return false;
-  const paymentMethods = dashboard.payment_methods;
-  const selectedPaymentMethodIds = dashboard.selected_payment_method_ids;
 
   const profile = dashboard.profile as Record<string, unknown>;
   const summary = dashboard.summary as Record<string, unknown>;
@@ -194,18 +191,13 @@ function isDriverDashboard(value: unknown): value is DriverDashboard {
     && finiteNumber(summary.completed_rides)
     && finiteNumber(summary.cash_collected)
     && finiteNumber(summary.cash_not_confirmed)
-    && paymentMethods.every((method: unknown) =>
+    && dashboard.accepted_payment_methods.every((method: unknown) =>
       typeof method === 'object'
         && method !== null
         && typeof (method as Record<string, unknown>).id === 'string'
         && typeof (method as Record<string, unknown>).name === 'string'
-        && typeof (method as Record<string, unknown>).is_cash === 'boolean')
-    && selectedPaymentMethodIds.every((id: unknown) => typeof id === 'string')
-    && selectedPaymentMethodIds.every((id: string) =>
-      paymentMethods.some((method: unknown) =>
-        typeof method === 'object'
-          && method !== null
-          && (method as Record<string, unknown>).id === id))
+        && typeof (method as Record<string, unknown>).is_cash === 'boolean'
+        && typeof (method as Record<string, unknown>).payment_details === 'string')
     && dashboard.recent_rides.every((ride: unknown) => {
       if (typeof ride !== 'object' || ride === null) return false;
       const item = ride as Record<string, unknown>;
@@ -253,7 +245,6 @@ export default function DriverScreen() {
   const [dashboard, setDashboard] = useState<DriverDashboard | null>(null);
   const [dashboardError, setDashboardError] = useState('');
   const [dashboardLoading, setDashboardLoading] = useState(true);
-  const [selectedPaymentMethodIds, setSelectedPaymentMethodIds] = useState<string[]>([]);
   const [driverPage, setDriverPage] = useState<DriverPage>('dashboard');
   const [rideChatVisible, setRideChatVisible] = useState(false);
   const [lastPoint, setLastPoint] = useState<MapPoint | null>(null);
@@ -275,7 +266,6 @@ export default function DriverScreen() {
   const refreshDashboard = useCallback(async () => {
     if (!session) {
       setDashboard(null);
-      setSelectedPaymentMethodIds([]);
       setDashboardLoading(false);
       return;
     }
@@ -287,10 +277,6 @@ export default function DriverScreen() {
         throw new Error('The server returned invalid driver dashboard data.');
       }
       setDashboard(result);
-      const selectedMethodIds = result.selected_payment_method_ids.length
-        ? result.selected_payment_method_ids
-        : result.payment_methods.filter((method) => method.is_cash).map((method) => method.id);
-      setSelectedPaymentMethodIds(selectedMethodIds);
       setDisplayName(result.application?.full_name || result.profile.display_name);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Could not load driver account details.';
@@ -925,7 +911,32 @@ export default function DriverScreen() {
 
   return (
     <View style={styles.screenRoot}>
-    <ScrollView contentContainerStyle={styles.screen}>
+      <View style={styles.driverAvailabilitySticky}>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: isOnline, disabled: busy || availabilityLoading || Boolean(activeRide) }}
+          disabled={busy || availabilityLoading || Boolean(activeRide)}
+          onPress={() => void toggleOnline()}
+          style={[styles.onlineButton, isOnline && styles.offlineButton]}
+        >
+          {busy || availabilityLoading ? <ActivityIndicator color={COLORS.white} /> : (
+            <>
+              <Ionicons name={isOnline ? 'pause-circle-outline' : 'radio-outline'} size={19} color={COLORS.white} />
+              <Text style={styles.onlineButtonText}>{isOnline ? 'Go offline' : 'Go online'}</Text>
+            </>
+          )}
+        </Pressable>
+        <Text style={styles.statusText}>
+          {activeRide
+            ? 'Offline during active ride'
+            : availabilityLoading
+              ? 'Restoring saved availability…'
+              : isOnline
+                ? 'Online · keep this screen open to share your current location'
+                : 'Offline · no ride requests will be sent'}
+        </Text>
+      </View>
+    <ScrollView style={styles.driverScroll} contentContainerStyle={styles.screen}>
         <View style={styles.driverTabs}>
           {([
             ['dashboard', 'Dashboard'],
@@ -1024,8 +1035,7 @@ export default function DriverScreen() {
               <View style={styles.sectionHeadingCopy}>
                 <Text style={styles.cardTitle}>Accepted payment methods</Text>
                 <Text style={styles.cardSubtitle}>
-                  {dashboard.payment_methods
-                    .filter((method) => selectedPaymentMethodIds.includes(method.id))
+                  {dashboard.accepted_payment_methods
                     .map((method) => method.name)
                     .join(', ') || 'Choose payment methods'}
                 </Text>
@@ -1119,31 +1129,6 @@ export default function DriverScreen() {
           </Pressable>
         </View>
       ) : null}
-      <View style={styles.card}>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: isOnline, disabled: busy || availabilityLoading }}
-          disabled={busy || availabilityLoading || Boolean(activeRide)}
-          onPress={() => void toggleOnline()}
-          style={[styles.onlineButton, isOnline && styles.offlineButton]}
-        >
-          {busy || availabilityLoading ? <ActivityIndicator color={COLORS.white} /> : (
-            <>
-              <Ionicons name={isOnline ? 'pause-circle-outline' : 'radio-outline'} size={19} color={COLORS.white} />
-              <Text style={styles.onlineButtonText}>{isOnline ? 'Go offline' : 'Go online'}</Text>
-            </>
-          )}
-        </Pressable>
-        <Text style={styles.statusText}>
-          {activeRide
-            ? 'Offline during active ride'
-            : availabilityLoading
-              ? 'Restoring saved availability…'
-            : isOnline
-              ? 'Online · stays online after refresh; keep this screen open to share current location'
-              : 'Offline · no ride requests will be sent'}
-        </Text>
-      </View>
 
       {requestError ? <Text style={styles.error}>{requestError}</Text> : null}
       </>
@@ -1497,6 +1482,16 @@ export default function DriverScreen() {
 
 const styles = StyleSheet.create({
   screenRoot: { flex: 1, position: 'relative', backgroundColor: COLORS.paper },
+  driverScroll: { flex: 1 },
+  driverAvailabilitySticky: {
+    zIndex: 2,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
+    backgroundColor: COLORS.paper,
+  },
   screen: { padding: 18, paddingBottom: 36, gap: 14, backgroundColor: COLORS.paper, flexGrow: 1 },
   requestPopupLayer: {
     position: 'absolute',

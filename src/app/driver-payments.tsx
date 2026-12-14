@@ -6,7 +6,7 @@ import type { Metadata } from 'expo-router/server';
 export function generateMetadata(): Metadata {
   return pageMetadata(
     'Driver payment methods | Sawaari',
-    'Choose which payment methods you accept from riders.',
+    'Add and manage the payment methods you accept from riders.',
     '/driver-payments',
     true,
   );

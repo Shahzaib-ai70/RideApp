@@ -121,6 +121,17 @@ create table if not exists driver_payment_methods (
   primary key (user_id, payment_method_id)
 );
 
+create table if not exists driver_custom_payment_methods (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references app_users(id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 2 and 40),
+  payment_details text not null check (char_length(btrim(payment_details)) between 3 and 500),
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists driver_custom_payment_methods_user_name_idx
+  on driver_custom_payment_methods (user_id, lower(name));
+
 create table if not exists driver_wallets (
   user_id uuid primary key references app_users(id) on delete cascade,
   balance_pkr bigint not null default 0 check (balance_pkr >= 0),

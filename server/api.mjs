@@ -2106,7 +2106,7 @@ async function route(request, response, url) {
 
   if (method === 'GET' && pathname === '/api/driver/dashboard') {
     const user = await requireUser(request);
-    const [application, summary, rides] = await Promise.all([
+    const [application, summary, rides, acceptedMethods] = await Promise.all([
       pool.query(
         `select full_name, vehicle_type, vehicle_make, vehicle_model, vehicle_year,
                 vehicle_color, vehicle_registration_number, driver_photo_path,
@@ -2131,6 +2131,13 @@ async function route(request, response, url) {
          from ride_requests
          where driver_id=$1 and status='completed'
          order by updated_at desc limit 50`,
+        [user.id],
+      ),
+      pool.query(
+        `select id, name, payment_details
+         from driver_custom_payment_methods
+         where user_id=$1
+         order by lower(name), id`,
         [user.id],
       ),
     ]);
@@ -2160,7 +2167,65 @@ async function route(request, response, url) {
       selected_payment_method_ids: paymentMethods.rows
         .filter((method) => method.selected)
         .map((method) => method.id),
+      accepted_payment_methods: [
+        { id: 'cash', name: 'Cash', is_cash: true, payment_details: '' },
+        ...acceptedMethods.rows.map((method) => ({ ...method, is_cash: false })),
+      ],
     });
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/api/driver/custom-payment-methods') {
+    const user = await requireUser(request);
+    const body = await readJson(request);
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const paymentDetails = typeof body.payment_details === 'string'
+      ? body.payment_details.trim()
+      : '';
+    if (name.length < 2 || name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)
+      || paymentDetails.length < 3 || paymentDetails.length > 500
+      || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(paymentDetails)) {
+      throw fail('Enter a method name (2–40 characters) and payment details (3–500 characters).');
+    }
+    const approvedApplication = await pool.query(
+      `select id from driver_applications
+       where user_id=$1 and status='approved'`,
+      [user.id],
+    );
+    if (!approvedApplication.rowCount) {
+      throw fail('An approved driver account is required to manage payment methods.', 403);
+    }
+    try {
+      const created = await pool.query(
+        `insert into driver_custom_payment_methods (user_id, name, payment_details)
+         values ($1, $2, $3)
+         returning id, name, payment_details`,
+        [user.id, name, paymentDetails],
+      );
+      sendJson(response, 201, { payment_method: created.rows[0] });
+    } catch (error) {
+      if (error?.code === '23505'
+        && error?.constraint === 'driver_custom_payment_methods_user_name_idx') {
+        throw fail('You already have a payment method with that name.', 409);
+      }
+      throw error;
+    }
+    return;
+  }
+
+  const customPaymentMethodMatch = pathname.match(
+    /^\/api\/driver\/custom-payment-methods\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+  );
+  if (method === 'DELETE' && customPaymentMethodMatch) {
+    const user = await requireUser(request);
+    const removed = await pool.query(
+      `delete from driver_custom_payment_methods
+       where id=$1 and user_id=$2
+       returning id`,
+      [customPaymentMethodMatch[1], user.id],
+    );
+    if (!removed.rowCount) throw fail('Payment method not found.', 404);
+    sendJson(response, 200, { success: true });
     return;
   }
 
@@ -2215,7 +2280,7 @@ async function route(request, response, url) {
       [user.id],
     );
     if (!approvedApplication.rowCount) throw fail('An approved driver account is required to use the wallet.', 403);
-    const [wallet, earnings, methods, topUps] = await Promise.all([
+    const [wallet, earnings, methods, topUps, acceptedMethods] = await Promise.all([
       pool.query(
         `select coalesce(
            (select balance_pkr from driver_wallets where user_id=$1),
@@ -2259,6 +2324,13 @@ async function route(request, response, url) {
          limit 20`,
         [user.id],
       ),
+      pool.query(
+        `select id, name, payment_details
+         from driver_custom_payment_methods
+         where user_id=$1
+         order by lower(name), id`,
+        [user.id],
+      ),
     ]);
     sendJson(response, 200, {
       balance_pkr: wallet.rows[0].balance_pkr,
@@ -2267,6 +2339,10 @@ async function route(request, response, url) {
       selected_payment_method_ids: methods.rows
         .filter((method) => method.selected)
         .map((method) => method.id),
+      accepted_payment_methods: [
+        { id: 'cash', name: 'Cash', is_cash: true, payment_details: '' },
+        ...acceptedMethods.rows.map((method) => ({ ...method, is_cash: false })),
+      ],
       top_up_requests: topUps.rows,
     });
     return;
