@@ -5,8 +5,8 @@ import type { Metadata } from 'expo-router/server';
 
 export function generateMetadata(): Metadata {
   return pageMetadata(
-    'Driver payments | Sawaari',
-    'Review driver earnings, payment methods, and wallet top-up requests.',
+    'Driver payment methods | Sawaari',
+    'Choose which payment methods you accept from riders.',
     '/driver-payments',
     true,
   );
@@ -15,7 +15,7 @@ export function generateMetadata(): Metadata {
 export default function DriverPaymentsRoute() {
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1 }}>
-      <DriverPaymentsScreen />
+      <DriverPaymentsScreen mode="payment-methods" />
     </SafeAreaView>
   );
 }

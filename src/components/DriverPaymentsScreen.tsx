@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { File as ExpoFile } from 'expo-file-system';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -138,18 +138,20 @@ function formatDate(value: string) {
   return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString() : 'Time unavailable';
 }
 
-export default function DriverPaymentsScreen() {
+export default function DriverPaymentsScreen({
+  mode = 'payment-methods',
+}: {
+  mode?: 'dashboard' | 'payment-methods';
+}) {
   const router = useRouter();
-  const { action } = useLocalSearchParams<{ action?: string }>();
   const { session } = useAuth();
-  const topUpActionHandled = useRef(false);
   const [data, setData] = useState<WalletData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [selectedMethodIds, setSelectedMethodIds] = useState<string[]>([]);
   const [savingMethods, setSavingMethods] = useState(false);
-  const [showTopUp, setShowTopUp] = useState(false);
+  const [showTopUp, setShowTopUp] = useState(mode === 'dashboard');
   const [topUpMethodId, setTopUpMethodId] = useState('');
   const [amount, setAmount] = useState('');
   const [receipt, setReceipt] = useState<SelectedReceipt | null>(null);
@@ -217,14 +219,6 @@ export default function DriverPaymentsScreen() {
   const topUpMethods = (data?.payment_methods ?? []).filter((method) =>
     !method.is_cash && method.payment_instructions.trim().length > 0);
   const hasPendingTopUp = data?.top_up_requests.some((request) => request.status === 'pending') ?? false;
-
-  useEffect(() => {
-    if (action !== 'top-up' || !data || topUpActionHandled.current) return;
-    topUpActionHandled.current = true;
-    setShowTopUp(true);
-    setTopUpMethodId((current) => current || data.payment_methods.find((method) =>
-      !method.is_cash && method.payment_instructions.trim().length > 0)?.id || '');
-  }, [action, data]);
 
   const openTopUp = () => {
     setShowTopUp(true);
@@ -307,10 +301,9 @@ export default function DriverPaymentsScreen() {
     }
   };
 
-  return (
-    <View style={styles.root}>
-      <ScrollView contentContainerStyle={styles.screen}>
-        <View style={styles.content}>
+  const content = (
+    <View style={styles.content}>
+          {mode === 'payment-methods' ? (
           <View style={styles.topBar}>
             <Pressable
               accessibilityRole="button"
@@ -322,9 +315,10 @@ export default function DriverPaymentsScreen() {
             </Pressable>
             <View>
               <Text style={styles.eyebrow}>DRIVER ACCOUNT</Text>
-              <Text style={styles.title}>Payments & wallet</Text>
+              <Text style={styles.title}>Payment methods</Text>
             </View>
           </View>
+          ) : null}
 
           {loading ? <ActivityIndicator color={COLORS.green} /> : null}
           {error && !data ? (
@@ -337,6 +331,7 @@ export default function DriverPaymentsScreen() {
           ) : null}
           {data ? (
             <>
+              {mode === 'payment-methods' ? (
               <View style={styles.earningsRow}>
                 <View style={styles.earningCard}>
                   <Text style={styles.earningLabel}>TODAY’S RIDE EARNINGS</Text>
@@ -353,7 +348,10 @@ export default function DriverPaymentsScreen() {
                   <Text style={styles.earningFootnote}>Total fare from completed rides</Text>
                 </View>
               </View>
+              ) : null}
 
+              {mode === 'dashboard' ? (
+              <View style={styles.dashboardStack}>
               <View style={styles.walletCard}>
                 <View style={styles.walletCopy}>
                   <Text style={styles.walletLabel}>WALLET BALANCE</Text>
@@ -377,7 +375,7 @@ export default function DriverPaymentsScreen() {
                 </Pressable>
               </View>
 
-              {showTopUp ? (
+              {showTopUp && !hasPendingTopUp ? (
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Request a wallet top-up</Text>
                   <Text style={styles.copy}>
@@ -500,10 +498,21 @@ export default function DriverPaymentsScreen() {
                   )}
                 </View>
               ) : null}
+              {hasPendingTopUp ? (
+                <View style={styles.pendingCard}>
+                  <Ionicons name="time-outline" size={18} color={COLORS.orange} />
+                  <Text style={styles.pendingCopy}>
+                    Your top-up request is waiting for admin review. You can submit another after it is reviewed.
+                  </Text>
+                </View>
+              ) : null}
+              </View>
+              ) : null}
 
               {error ? <Text style={styles.inlineError}>{error}</Text> : null}
               {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
+              {mode === 'payment-methods' ? (
               <View style={styles.card}>
                 <View style={styles.sectionHeading}>
                   <View style={styles.sectionIcon}>
@@ -565,7 +574,9 @@ export default function DriverPaymentsScreen() {
                     : <Text style={styles.saveButtonText}>Save accepted methods</Text>}
                 </Pressable>
               </View>
+              ) : null}
 
+              {mode === 'dashboard' ? (
               <View style={styles.card}>
                 <View style={styles.sectionHeading}>
                   <View style={styles.sectionIcon}>
@@ -615,9 +626,18 @@ export default function DriverPaymentsScreen() {
                   </View>
                 ))}
               </View>
+              ) : null}
             </>
           ) : null}
-        </View>
+    </View>
+  );
+
+  if (mode === 'dashboard') return content;
+
+  return (
+    <View style={styles.root}>
+      <ScrollView contentContainerStyle={styles.screen}>
+        {content}
       </ScrollView>
     </View>
   );
@@ -627,6 +647,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.paper },
   screen: { flexGrow: 1, padding: 16, paddingTop: 16, paddingBottom: 32 },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: 12 },
+  dashboardStack: { gap: 12 },
+  pendingCard: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 12, borderWidth: 1, borderColor: '#F1D9B8', borderRadius: 12, backgroundColor: '#FFF8F0' },
+  pendingCopy: { flex: 1, color: COLORS.orange, fontSize: 10, lineHeight: 15 },
   topBar: { gap: 9, marginBottom: 2 },
   backButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5, paddingVertical: 6 },
   backText: { color: COLORS.green, fontSize: 11, fontWeight: '800' },
