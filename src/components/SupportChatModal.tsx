@@ -185,7 +185,7 @@ export default function SupportChatModal({
           style={StyleSheet.absoluteFill}
         />
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
           style={styles.sheetWrap}
         >
           <View style={styles.sheet}>
@@ -240,6 +240,7 @@ export default function SupportChatModal({
                   contentContainerStyle={styles.messages}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
+                  style={styles.messageScroll}
                 >
                   {loading ? (
                     <ActivityIndicator color={COLORS.green} style={styles.loading} />
@@ -282,6 +283,7 @@ export default function SupportChatModal({
                       placeholder="Write your message..."
                       returnKeyType="send"
                       style={styles.input}
+                      textAlignVertical="top"
                       value={message}
                     />
                     <Pressable
@@ -312,11 +314,10 @@ export default function SupportChatModal({
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0B1E2A88' },
-  sheetWrap: { width: '100%', maxWidth: 700, maxHeight: '94%', alignSelf: 'center' },
+  sheetWrap: { width: '100%', height: '94%', maxWidth: 700, maxHeight: 760, alignSelf: 'center' },
   sheet: {
-    height: '90%',
-    minHeight: 470,
-    maxHeight: 760,
+    flex: 1,
+    minHeight: 0,
     overflow: 'hidden',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
@@ -343,6 +344,7 @@ const styles = StyleSheet.create({
   contactRow: { paddingVertical: 10 },
   whatsappButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 12, borderWidth: 1, borderColor: '#CBE9DC', backgroundColor: '#F3FBF7' },
   whatsappText: { color: COLORS.green, fontSize: 11, fontWeight: '800' },
+  messageScroll: { flex: 1, minHeight: 0 },
   messages: { flexGrow: 1, justifyContent: 'flex-end', paddingVertical: 12, gap: 10 },
   loading: { marginVertical: 35 },
   emptyState: { alignItems: 'center', gap: 8, paddingVertical: 35 },

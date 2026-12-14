@@ -2,6 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -195,7 +197,10 @@ export default function AdminSupportConsole({ onClose }: { onClose: () => void }
       </View>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {selected ? (
-        <View style={styles.conversationPanel}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+          style={styles.conversationPanel}
+        >
           <View style={styles.conversationHeader}>
             <Pressable accessibilityRole="button" onPress={() => setSelected(null)} style={styles.iconButton}>
               <Ionicons name="arrow-back" size={18} color={COLORS.green} />
@@ -218,6 +223,7 @@ export default function AdminSupportConsole({ onClose }: { onClose: () => void }
             ref={listRef}
             contentContainerStyle={styles.messageList}
             keyboardShouldPersistTaps="handled"
+            style={styles.messageScroll}
           >
             {messages.length === 0 ? (
               <Text style={styles.emptyMessages}>No messages yet.</Text>
@@ -249,6 +255,7 @@ export default function AdminSupportConsole({ onClose }: { onClose: () => void }
                 onChangeText={setReply}
                 placeholder="Reply to customer..."
                 style={styles.replyInput}
+                textAlignVertical="top"
                 value={reply}
               />
               <Pressable
@@ -261,7 +268,7 @@ export default function AdminSupportConsole({ onClose }: { onClose: () => void }
               </Pressable>
             </View>
           ) : <Text style={styles.closedCopy}>This chat is closed. Reopen it to reply.</Text>}
-        </View>
+        </KeyboardAvoidingView>
       ) : (
         <>
           <View style={styles.filters}>
@@ -355,7 +362,7 @@ const styles = StyleSheet.create({
   lastMessage: { marginTop: 5, color: COLORS.ink, fontSize: 10, lineHeight: 15 },
   openDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#20A678' },
   closedDot: { backgroundColor: '#A8B5BA' },
-  conversationPanel: { flex: 1, width: '100%', maxWidth: 1050, alignSelf: 'center', overflow: 'hidden', borderRadius: 19, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.line, elevation: 4 },
+  conversationPanel: { flex: 1, minHeight: 0, width: '100%', overflow: 'hidden', borderRadius: 19, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.line, elevation: 4 },
   conversationHeader: { minHeight: 69, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderBottomWidth: 1, borderBottomColor: COLORS.line },
   iconButton: { width: 37, height: 37, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.paper },
   customerDetails: { flex: 1 },
@@ -364,6 +371,7 @@ const styles = StyleSheet.create({
   statusButtonText: { color: COLORS.green, fontSize: 10, fontWeight: '800' },
   closeChatText: { color: COLORS.red },
   messageList: { flexGrow: 1, justifyContent: 'flex-end', gap: 11, padding: 14 },
+  messageScroll: { flex: 1, minHeight: 0 },
   emptyMessages: { alignSelf: 'center', color: COLORS.muted, fontSize: 11, marginVertical: 30 },
   messageRow: { flexDirection: 'row', justifyContent: 'flex-start' },
   adminMessageRow: { justifyContent: 'flex-end' },

@@ -202,6 +202,7 @@ export default function RideChatModal({
                 ref={listRef}
                 contentContainerStyle={styles.messages}
                 keyboardShouldPersistTaps="handled"
+                style={styles.messageScroll}
               >
                 {activeMessages.length ? activeMessages.map((item) => (
                   <View
@@ -249,6 +250,7 @@ export default function RideChatModal({
                 placeholderTextColor="#95A2AD"
                 returnKeyType="send"
                 style={styles.input}
+                textAlignVertical="top"
                 value={message}
               />
               <Pressable
@@ -275,11 +277,10 @@ export default function RideChatModal({
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(9, 28, 40, 0.48)' },
-  sheetWrap: { width: '100%', maxWidth: 620, maxHeight: '94%', alignSelf: 'center' },
+  sheetWrap: { width: '100%', height: '94%', maxWidth: 620, maxHeight: 760, alignSelf: 'center' },
   sheet: {
-    height: '90%',
-    minHeight: 470,
-    maxHeight: 760,
+    flex: 1,
+    minHeight: 0,
     overflow: 'hidden',
     paddingHorizontal: 18,
     paddingTop: 10,
@@ -297,6 +298,7 @@ const styles = StyleSheet.create({
   closeButton: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.paper },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   loadingText: { color: COLORS.muted, fontSize: 11 },
+  messageScroll: { flex: 1, minHeight: 0 },
   messages: { flexGrow: 1, justifyContent: 'flex-end', paddingVertical: 14, gap: 9 },
   empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 35 },
   emptyTitle: { marginTop: 10, color: COLORS.ink, fontSize: 13, fontWeight: '800' },
