@@ -34,6 +34,7 @@ type Summary = {
   activeRides: number;
   completedToday: number;
   openReports: number;
+  pendingWalletTopUps: number;
 };
 
 type LiveDriver = {
@@ -81,6 +82,7 @@ const EMPTY_SUMMARY: Summary = {
   activeRides: 0,
   completedToday: 0,
   openReports: 0,
+  pendingWalletTopUps: 0,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -213,6 +215,7 @@ export default function AdminDashboard({
         row.active_rides,
         row.completed_today,
         row.open_reports,
+        row.pending_wallet_top_ups,
       ].map(parseCount);
       if (counts.some((count) => count === null)) {
         throw new Error('The server returned invalid admin dashboard counts.');
@@ -234,6 +237,7 @@ export default function AdminDashboard({
         activeRides: counts[5] ?? 0,
         completedToday: counts[6] ?? 0,
         openReports: counts[7] ?? 0,
+        pendingWalletTopUps: counts[8] ?? 0,
       });
       setDrivers(data.drivers);
       setRides(data.rides);
@@ -528,13 +532,25 @@ export default function AdminDashboard({
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={onOpenWalletTopUps} style={styles.supportButton}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Wallet top-up review, ${loading ? 'loading' : `${summary.pendingWalletTopUps} awaiting review`}`}
+          onPress={onOpenWalletTopUps}
+          style={styles.supportButton}
+        >
           <View style={styles.supportIcon}>
             <Ionicons name="wallet-outline" size={20} color={COLORS.green} />
           </View>
           <View style={styles.reviewCopy}>
             <Text style={styles.reviewButtonText}>Wallet top-up review</Text>
-            <Text style={styles.reviewSubtitle}>Verify transfers before crediting driver wallets</Text>
+            <Text style={styles.reviewSubtitle}>
+              {loading ? 'Checking submitted transfers…' : `${summary.pendingWalletTopUps} awaiting review`}
+            </Text>
+          </View>
+          <View style={[styles.reviewCount, summary.pendingWalletTopUps > 0 && styles.walletPendingCount]}>
+            <Text style={[styles.reviewCountText, summary.pendingWalletTopUps > 0 && styles.walletPendingCountText]}>
+              {loading ? '—' : summary.pendingWalletTopUps}
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.green} />
         </Pressable>
@@ -684,6 +700,8 @@ const styles = StyleSheet.create({
   reviewCount: { minWidth: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: COLORS.white },
   reviewCountText: { color: COLORS.green, fontSize: 14, fontWeight: '900' },
   reportCountText: { color: COLORS.red, fontSize: 14, fontWeight: '900' },
+  walletPendingCount: { backgroundColor: '#FFF2E5' },
+  walletPendingCountText: { color: '#A55B08' },
   errorCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 13, backgroundColor: '#FBE9E8' },
   errorIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: COLORS.white },
   errorCopy: { flex: 1, gap: 3 },

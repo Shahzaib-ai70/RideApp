@@ -60,6 +60,12 @@ type UserRideHistory = {
   driver_location_is_live: boolean;
 };
 
+type DriverPaymentMethod = {
+  id: string;
+  name: string;
+  payment_details: string;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -93,6 +99,13 @@ function isRideHistory(value: unknown): value is UserRideHistory {
     && (typeof value.driver_longitude === 'number' || value.driver_longitude === null)
     && (typeof value.driver_location_at === 'string' || value.driver_location_at === null)
     && typeof value.driver_location_is_live === 'boolean';
+}
+
+function isDriverPaymentMethod(value: unknown): value is DriverPaymentMethod {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && typeof value.name === 'string'
+    && typeof value.payment_details === 'string';
 }
 
 function parseRideHistoryResponse(value: unknown) {
@@ -157,6 +170,10 @@ export default function AdminUserConsole({
   const [historyError, setHistoryError] = useState('');
   const [mapRideId, setMapRideId] = useState<string | null>(null);
   const historyRequestVersion = useRef(0);
+  const paymentMethodsRequestVersion = useRef(0);
+  const [driverPaymentMethods, setDriverPaymentMethods] = useState<DriverPaymentMethod[]>([]);
+  const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(false);
+  const [paymentMethodsError, setPaymentMethodsError] = useState('');
   const [profileUser, setProfileUser] = useState<UserRecord | null>(null);
   const [restrictionDuration, setRestrictionDuration] = useState('24');
   const [restrictionReason, setRestrictionReason] = useState('');
@@ -234,6 +251,36 @@ export default function AdminUserConsole({
     }
   };
 
+  const loadDriverPaymentMethods = async (user: UserRecord) => {
+    const requestVersion = ++paymentMethodsRequestVersion.current;
+    setDriverPaymentMethods([]);
+    setPaymentMethodsError('');
+    setPaymentMethodsLoading(true);
+    try {
+      const result: unknown = await adminApi<unknown>(
+        `/api/admin/users/${encodeURIComponent(user.user_id)}/payment-methods`,
+      );
+      if (!isRecord(result)
+        || !Array.isArray(result.payment_methods)
+        || !result.payment_methods.every(isDriverPaymentMethod)) {
+        throw new Error('The server returned invalid driver payment methods.');
+      }
+      if (paymentMethodsRequestVersion.current === requestVersion) {
+        setDriverPaymentMethods(result.payment_methods);
+      }
+    } catch (loadError: unknown) {
+      if (paymentMethodsRequestVersion.current === requestVersion) {
+        setPaymentMethodsError(
+          loadError instanceof Error ? loadError.message : 'Could not load driver payment methods.',
+        );
+      }
+    } finally {
+      if (paymentMethodsRequestVersion.current === requestVersion) {
+        setPaymentMethodsLoading(false);
+      }
+    }
+  };
+
   const openProfile = (user: UserRecord) => {
     setProfileUser(user);
     setRestrictionDuration('24');
@@ -243,15 +290,20 @@ export default function AdminUserConsole({
     setDeleteConfirmationEmail('');
     setDeleteError('');
     void loadUserHistory(user);
+    void loadDriverPaymentMethods(user);
   };
 
   const closeProfile = () => {
     historyRequestVersion.current += 1;
+    paymentMethodsRequestVersion.current += 1;
     setProfileUser(null);
     setHistoryUserId(null);
     setHistory([]);
     setHistoryError('');
     setMapRideId(null);
+    setDriverPaymentMethods([]);
+    setPaymentMethodsError('');
+    setPaymentMethodsLoading(false);
     setRestrictionError('');
     setDeletePromptOpen(false);
     setDeleteConfirmationEmail('');
@@ -699,6 +751,46 @@ export default function AdminUserConsole({
                   {' · '}{profileUser.email_verified_at ? 'Email verified' : 'Email not verified'}
                 </Text>
               </View>
+              <View style={styles.paymentMethodsPanel}>
+                <View style={styles.historyHeading}>
+                  <Text style={styles.historyTitle}>Driver-added payment methods</Text>
+                  {!paymentMethodsLoading && !paymentMethodsError ? (
+                    <Text style={styles.historyCount}>{driverPaymentMethods.length} added</Text>
+                  ) : null}
+                </View>
+                <Text style={styles.paymentMethodsNote}>
+                  Payment details the driver has added to their profile.
+                </Text>
+                {paymentMethodsLoading ? (
+                  <View style={styles.historyMessage}>
+                    <ActivityIndicator color={COLORS.green} />
+                    <Text style={styles.emptyText}>Loading payment methods…</Text>
+                  </View>
+                ) : null}
+                {paymentMethodsError ? (
+                  <View style={styles.historyError}>
+                    <Ionicons name="warning-outline" size={16} color={COLORS.red} />
+                    <Text style={styles.errorText}>{paymentMethodsError}</Text>
+                    <Pressable onPress={() => void loadDriverPaymentMethods(profileUser)}>
+                      <Text style={styles.retryText}>Retry</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {!paymentMethodsLoading && !paymentMethodsError && driverPaymentMethods.length === 0 ? (
+                  <View style={styles.historyMessage}>
+                    <Ionicons name="card-outline" size={19} color={COLORS.muted} />
+                    <Text style={styles.emptyText}>No driver-added payment methods found.</Text>
+                  </View>
+                ) : null}
+                {driverPaymentMethods.map((paymentMethod) => (
+                  <View key={paymentMethod.id} style={styles.paymentMethodCard}>
+                    <Text style={styles.paymentMethodName}>{paymentMethod.name}</Text>
+                    <Text selectable style={styles.paymentMethodDetails}>
+                      {paymentMethod.payment_details}
+                    </Text>
+                  </View>
+                ))}
+              </View>
               <View style={styles.restrictionPanel}>
                 <View style={styles.historyHeading}>
                   <Text style={styles.historyTitle}>Account access restriction</Text>
@@ -917,6 +1009,11 @@ const styles = StyleSheet.create({
   modalScrollContent: { gap: 12, padding: 15 },
   profileSummary: { padding: 12, borderWidth: 1, borderColor: COLORS.line, borderRadius: 11, backgroundColor: COLORS.white },
   profileSummaryText: { color: COLORS.muted, fontSize: 10, lineHeight: 15 },
+  paymentMethodsPanel: { gap: 9, padding: 13, borderWidth: 1, borderColor: COLORS.line, borderRadius: 13, backgroundColor: COLORS.white },
+  paymentMethodsNote: { color: COLORS.muted, fontSize: 9, lineHeight: 14 },
+  paymentMethodCard: { gap: 5, padding: 10, borderRadius: 10, backgroundColor: '#F6F8F7' },
+  paymentMethodName: { color: COLORS.ink, fontSize: 10, fontWeight: '900' },
+  paymentMethodDetails: { color: COLORS.muted, fontSize: 10, lineHeight: 15 },
   restrictionPanel: { gap: 10, padding: 13, borderWidth: 1, borderColor: COLORS.line, borderRadius: 13, backgroundColor: COLORS.white },
   deletePanel: { gap: 10, padding: 13, borderWidth: 1, borderColor: '#E8B5B1', borderRadius: 13, backgroundColor: '#FFF8F7' },
   deleteTitle: { flex: 1, color: COLORS.red, fontSize: 12, fontWeight: '900' },

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -75,9 +75,11 @@ export default function AdminWalletTopUpsConsole({ onClose }: { onClose: () => v
   const [actionId, setActionId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const refreshVersion = useRef(0);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (silent = false) => {
+    const version = ++refreshVersion.current;
+    if (!silent) setLoading(true);
     setError('');
     try {
       const result: unknown = await adminApi<unknown>(
@@ -97,18 +99,28 @@ export default function AdminWalletTopUpsConsole({ onClose }: { onClose: () => v
       if (!response.requests.every(isTopUpRequest)) {
         throw new Error('The server returned invalid wallet top-up requests.');
       }
+      if (refreshVersion.current !== version) return;
       setRequests(response.requests);
       setPendingCount(response.pending_count);
       setTotalCount(response.total_count);
     } catch (loadError: unknown) {
-      setError(loadError instanceof Error ? loadError.message : 'Could not load top-up requests.');
+      if (refreshVersion.current === version) {
+        setError(loadError instanceof Error ? loadError.message : 'Could not load top-up requests.');
+      }
     } finally {
-      setLoading(false);
+      if (refreshVersion.current === version) setLoading(false);
     }
   }, [offset]);
 
   useEffect(() => {
-    void Promise.resolve().then(refresh);
+    void Promise.resolve().then(() => refresh());
+    const refreshTimer = setInterval(() => {
+      void refresh(true);
+    }, 15000);
+    return () => {
+      clearInterval(refreshTimer);
+      refreshVersion.current += 1;
+    };
   }, [refresh]);
 
   const review = async (request: TopUpRequest, decision: 'approved' | 'rejected') => {

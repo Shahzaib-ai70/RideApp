@@ -875,7 +875,8 @@ async function adminDashboard() {
         (select count(*)::int from ride_requests where status = 'searching') as searching_rides,
         (select count(*)::int from ride_requests where status = 'accepted') as active_rides,
         (select count(*)::int from ride_requests where status = 'completed' and updated_at >= date_trunc('day', now())) as completed_today,
-        (select count(*)::int from ride_reports where status in ('open', 'reviewing')) as open_reports`,
+        (select count(*)::int from ride_reports where status in ('open', 'reviewing')) as open_reports,
+        (select count(*)::int from wallet_top_up_requests where status = 'pending') as pending_wallet_top_ups`,
     ),
     pool.query(
       `select dp.user_id as driver_id, u.display_name as driver_name, u.email as driver_email, dp.vehicle,
@@ -1415,7 +1416,7 @@ async function route(request, response, url) {
            from wallet_top_up_requests topup
            join app_users users on users.id=topup.user_id
            join payment_methods methods on methods.id=topup.payment_method_id
-           order by topup.created_at desc, topup.id desc
+           order by (topup.status='pending') desc, topup.created_at desc, topup.id desc
            limit $1 offset $2`,
           [requestedLimit, requestedOffset],
         ),
@@ -1542,6 +1543,23 @@ async function route(request, response, url) {
         limit: requestedLimit,
         offset: requestedOffset,
       });
+      return;
+    }
+    const adminUserPaymentMethodsMatch = pathname.match(
+      /^\/api\/admin\/users\/([0-9a-f-]{36})\/payment-methods$/i,
+    );
+    if (method === 'GET' && adminUserPaymentMethodsMatch) {
+      const userId = adminUserPaymentMethodsMatch[1];
+      const account = await pool.query('select id from app_users where id=$1', [userId]);
+      if (!account.rowCount) throw fail('User account not found.', 404);
+      const methods = await pool.query(
+        `select id, name, payment_details
+         from driver_custom_payment_methods
+         where user_id=$1
+         order by lower(name), created_at, id`,
+        [userId],
+      );
+      sendJson(response, 200, { payment_methods: methods.rows });
       return;
     }
     const adminUserMatch = pathname.match(
